@@ -1,0 +1,30 @@
+{
+  "tools": [
+    {
+      "name": "search_issues",
+      "description": "Search repository issues and pull requests by query and status filter.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "Search keywords or label filter."
+          },
+          "state": {
+            "type": "string",
+            "enum": ["open", "closed", "all"],
+            "default": "open",
+            "description": "Issue state filter."
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "description": "Maximum number of results to return."
+          }
+        },
+        "required": ["query"]
+      }
+    }
+  ]
+}
