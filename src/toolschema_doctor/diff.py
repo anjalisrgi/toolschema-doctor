@@ -77,49 +77,73 @@ class SchemaDiffReport:
         }
 
 
-def _deref(node: Any, root: dict[str, Any], seen: frozenset[str] = frozenset()) -> dict[str, Any]:
+_UNSUPPORTED_COMBINATORS = ("oneOf", "allOf", "not")
+_MAX_DIFF_DEPTH = 64
+
+
+def _deref(
+    node: Any,
+    root: dict[str, Any],
+    seen: frozenset[str] = frozenset(),
+) -> tuple[dict[str, Any], tuple[str, ...], str | None]:
+    """Resolve local JSON Pointer ``$ref`` targets with ref-chain and missing-ref tracking."""
     if not isinstance(node, dict):
-        return {}
+        return {}, (), None
     ref = node.get("$ref")
-    if isinstance(ref, str) and ref.startswith("#/") and ref not in seen:
+    if isinstance(ref, str):
+        if not ref.startswith("#/"):
+            return node, (), ref
+        if ref in seen:
+            return node, (ref,), None
         resolved = _resolve_json_pointer(root, ref)
-        if isinstance(resolved, dict):
-            merged = dict(_deref(resolved, root, seen | {ref}))
-            for k, v in node.items():
-                if k != "$ref":
-                    merged[k] = v
-            return merged
-    return node
+        if not isinstance(resolved, dict):
+            return node, (ref,), ref
+        resolved_target, tail_chain, missing = _deref(resolved, root, seen | {ref})
+        merged = dict(resolved_target)
+        for k, v in node.items():
+            if k != "$ref":
+                merged[k] = v
+        return merged, (ref, *tail_chain), missing
+    return node, (), None
 
 
-def _extract_type_set(node: dict[str, Any]) -> set[str]:
-    """Extract normalized JSON Schema primitive types from ``type`` / ``anyOf``."""
+def _extract_type_info(node: dict[str, Any]) -> tuple[set[str], bool]:
+    """Return ``(primitive_types, is_unsupported_or_unknown)`` for a schema node."""
+    if any(kw in node for kw in _UNSUPPORTED_COMBINATORS):
+        return set(), True
     raw = node.get("type")
     if isinstance(raw, str):
-        return {raw}
+        return {raw}, False
     if isinstance(raw, list):
-        return {str(x) for x in raw}
+        return {str(x) for x in raw}, False
     if isinstance(node.get("anyOf"), list):
         out: set[str] = set()
         for variant in node["anyOf"]:
-            if isinstance(variant, dict):
-                out.update(_extract_type_set(variant))
-        return out
-    return set()
+            if not isinstance(variant, dict):
+                return set(), True
+            sub_types, sub_unknown = _extract_type_info(variant)
+            if sub_unknown or not sub_types:
+                return set(), True
+            out.update(sub_types)
+        return (out, False) if out else (set(), True)
+    return set(), False
 
 
 def _types_compatible(old_types: set[str], new_types: set[str]) -> bool:
-    """Return True if every value accepted by ``new_types`` was compatible or widened cleanly.
+    """Compare known primitive JSON Schema type sets.
 
-    Widening from ``integer`` -> ``number`` or adding ``null`` preserves valid calls;
-    removing accepted types (``string|null`` -> ``string`` or ``number`` -> ``integer``)
-    breaks existing callers or model expectations.
+    Empty ``new_types`` represents an unconstrained candidate.
+    Empty ``old_types`` represents an unconstrained baseline.
+    Unsupported schema constructs must be handled separately.
     """
-    if not old_types or not new_types:
+    if not new_types:
         return True
-    if old_types <= new_types:
-        return True
-    return old_types == {"integer"} and "number" in new_types
+    if not old_types:
+        return False
+    return all(
+        old_type in new_types or (old_type == "integer" and "number" in new_types)
+        for old_type in old_types
+    )
 
 
 def _diff_node(
@@ -131,13 +155,57 @@ def _diff_node(
     tool_name: str,
     path: str,
     changes: list[SchemaChange],
+    visited: frozenset[tuple[Any, Any]] = frozenset(),
+    depth: int = 0,
 ) -> None:
-    old = _deref(old_raw, old_root)
-    new = _deref(new_raw, new_root)
+    if depth > _MAX_DIFF_DEPTH:
+        return
 
-    old_types = _extract_type_set(old)
-    new_types = _extract_type_set(new)
-    if not _types_compatible(old_types, new_types):
+    old, old_refs, old_missing_ref = _deref(old_raw, old_root)
+    new, new_refs, new_missing_ref = _deref(new_raw, new_root)
+
+    visit_key: tuple[Any, Any] = (
+        old_refs[0] if old_refs else id(old_raw),
+        new_refs[0] if new_refs else id(new_raw),
+    )
+    if (old_refs or new_refs) and visit_key in visited:
+        return
+    next_visited = visited | {visit_key} if (old_refs or new_refs) else visited
+
+    if old_missing_ref or new_missing_ref:
+        missing = old_missing_ref or new_missing_ref
+        changes.append(
+            SchemaChange(
+                code="TSD110",
+                severity="warning",
+                tool_name=tool_name,
+                json_path=f"{path}.$ref",
+                message=f"Unresolvable '$ref' ({missing!r}); contract compatibility is uncertain",
+                old_value=old_missing_ref,
+                new_value=new_missing_ref,
+            )
+        )
+        return
+
+    old_types, old_unknown = _extract_type_info(old)
+    new_types, new_unknown = _extract_type_info(new)
+    if old_unknown or new_unknown:
+        if old != new:
+            changes.append(
+                SchemaChange(
+                    code="TSD110",
+                    severity="warning",
+                    tool_name=tool_name,
+                    json_path=path,
+                    message=(
+                        "Schema uses unsupported composition keywords (oneOf/allOf/not) "
+                        "or dynamic subschemas; contract compatibility is uncertain"
+                    ),
+                    old_value=old,
+                    new_value=new,
+                )
+            )
+    elif not _types_compatible(old_types, new_types):
         changes.append(
             SchemaChange(
                 code="TSD104",
@@ -272,6 +340,8 @@ def _diff_node(
             tool_name=tool_name,
             path=prop_path,
             changes=changes,
+            visited=next_visited,
+            depth=depth + 1,
         )
 
     for prop_name in sorted(new_props):
@@ -311,6 +381,8 @@ def _diff_node(
             tool_name=tool_name,
             path=f"{path}.items",
             changes=changes,
+            visited=next_visited,
+            depth=depth + 1,
         )
 
 

@@ -3,7 +3,7 @@
 [![CI](https://github.com/anjalisrgi/toolschema-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/anjalisrgi/toolschema-doctor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-A **zero-dependency** Python CLI and library that audits, normalizes, and budgets **AI agent & MCP tool JSON Schemas** across **OpenAI Strict Mode**, **Google Gemini**, **Anthropic Claude**, and **MCP**.
+Detect breaking AI tool schema changes across OpenAI, Claude, Gemini, and MCP before deployment. Python CLI with contract diffing and CI integration (`toolschema-doctor`).
 
 ## Why `toolschema-doctor`?
 
@@ -14,7 +14,7 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 3. **Anthropic Claude (`input_schema`)** requires a root `"type": "object"` schema and clear parameter documentation.
 4. **MCP (`tools/list`)** tool catalogs silently accumulate 1,000s of schema tokens, duplicate/shadowed tool names (`fetch-item` vs `fetch_item`), and unresolved `$ref`s.
 
-`toolschema-doctor` catches every incompatibility statically, can auto-normalize schemas into provider-ready output (`normalize`), scan `@tool` functions directly from Python `.py` source files via AST **without executing your code**, and enforce backwards-compatibility via **`diff` breaking-change regression gates**.
+`toolschema-doctor` catches common provider schema incompatibilities statically, can auto-normalize schemas into provider-ready output (`normalize`), scan `@tool` functions directly from Python `.py` source files via AST **without executing your code**, and enforce backwards-compatibility via **`diff` breaking-change regression gates**.
 
 ## Why `toolschema-doctor` vs Existing Tools?
 
@@ -50,7 +50,7 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 | `TSD011` | warning | Per-tool or combined context-window token budget overrun |
 | `TSD012` | warning | Empty `{}` root schema (`mcp`) or terse tool descriptions |
 | `TSD101`–`TSD105` | breaking | Contract regression (`diff`): tool removed, property removed, optional -> required, type narrowed, enum/constraint tightened |
-| `TSD106`–`TSD109` | warning/info | Contract drift (`diff`): new provider error introduced, >=25% / +50 token growth, new tool or optional property added |
+| `TSD106`–`TSD110` | warning/info | Contract drift (`diff`): new provider error introduced, >=25% / +50 token growth, new tool or optional property added, or unsupported combinator (`oneOf`/`allOf`/`not`) / unresolved `$ref` (`TSD110`) |
 
 ## Provider Compatibility Matrix
 
@@ -157,15 +157,20 @@ flowchart LR
 
 ## Performance & Test Coverage
 
-Measured locally on Python 3.12.10 (Windows 11) with `pytest --cov=toolschema_doctor`:
+Measured locally on Python 3.12.10 (Windows 11 AMD64, 3 warmup + 20 timed trials) using [`benchmarks/benchmark_suite.py`](benchmarks/benchmark_suite.py):
 
 | Metric | Measured Result |
 |---|---|
-| Test suite | **13 passed in 1.01s** |
-| Statement coverage (`src/toolschema_doctor`) | **79%** (`906` stmts — `models.py` 99%, `checker.py` 90%, `diff.py` 84%, `budget.py` 80%, `cli.py` 77%, `normalizer.py` 76%) |
-| 100 synthetic schemas audit (`audit_tools`) | **7.66 ms** |
-| 100 synthetic schemas normalize (`openai-strict`) | **4.06 ms** |
-| 100 synthetic schemas regression diff (`diff_tools`) | **28.26 ms** (`200` breaking changes detected) |
+| Test suite (`pytest -q`) | **27 passed in 1.72s** |
+| 100 synthetic schemas audit (`audit_tools`) | **median 9.82 ms** (`p95 13.50 ms`, `peak 137.9 KiB`) |
+| 100 synthetic schemas normalize (`openai-strict`) | **median 6.46 ms** (`p95 7.60 ms`, `peak 134.4 KiB`) |
+| 100 synthetic schemas regression diff (`diff_tools`) | **median 15.46 ms** (`p95 22.10 ms`, `peak 58.3 KiB`) |
+
+Reproduce locally:
+
+```bash
+python benchmarks/benchmark_suite.py
+```
 
 ## Installation
 
