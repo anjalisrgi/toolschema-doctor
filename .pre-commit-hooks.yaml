@@ -1,0 +1,7 @@
+- id: toolschema-doctor
+  name: toolschema-doctor (AI tool JSON Schema audit)
+  description: Audit AI agent and MCP tool schemas for OpenAI Strict, Gemini, Claude, and MCP compatibility
+  entry: toolschema-doctor check
+  language: python
+  types: [json]
+  pass_filenames: true

@@ -1,0 +1,38 @@
+name: "toolschema-doctor"
+description: "Audit AI agent & MCP tool JSON Schemas across OpenAI Strict, Gemini, Claude, and MCP"
+author: "Anjali Gupta"
+inputs:
+  paths:
+    description: "Space-separated tool schema JSON files or directories"
+    required: false
+    default: "."
+  targets:
+    description: "Comma-separated provider targets (openai-strict,gemini,claude,mcp)"
+    required: false
+    default: "openai-strict,gemini,claude,mcp"
+  strict:
+    description: "Treat warnings as errors"
+    required: false
+    default: "false"
+  max-tokens:
+    description: "Maximum total context-token budget for tool definitions"
+    required: false
+    default: "4000"
+runs:
+  using: "composite"
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: "3.12"
+    - name: Install toolschema-doctor
+      shell: bash
+      run: pip install --no-deps "${{ github.action_path }}"
+    - name: Audit tool schemas
+      shell: bash
+      run: |
+        ARGS="check ${{ inputs.paths }} --targets ${{ inputs.targets }} --max-tokens ${{ inputs.max-tokens }} --format github"
+        if [ "${{ inputs.strict }}" = "true" ]; then
+          ARGS="$ARGS --strict"
+        fi
+        toolschema-doctor $ARGS
