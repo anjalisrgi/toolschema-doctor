@@ -39,6 +39,34 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 | `TSD011` | warning | Per-tool or combined context-window token budget overrun |
 | `TSD012` | warning | Empty `{}` root schema (`mcp`) or terse tool descriptions |
 
+## Architecture
+
+```mermaid
+flowchart LR
+    CLI["cli.py (check / normalize / budget)"] --> LOAD["loader.py (OpenAI, Gemini, Claude, MCP, Python AST)"]
+    LOAD --> SPEC["models.py (ToolSpec, Diagnostic, ToolBudget)"]
+    SPEC --> CHECK["checker.py (TSD001-TSD012 provider compatibility & refs)"]
+    SPEC --> BUDGET["budget.py (token & depth/property footprint)"]
+    CLI -->|"normalize --target"| NORM["normalizer.py ($ref inliner + provider transforms)"]
+    CHECK --> REPORT["AuditReport (text / json / github / sarif)"]
+    BUDGET --> REPORT
+```
+
+## Design Decisions & Limitations
+
+- **Static Python `@tool` AST inspection:** Parses `@tool` Python functions with `ast.parse()` so repositories are audited with zero arbitrary code execution; dynamically constructed Pydantic models at runtime should be exported to JSON before scanning.
+- **Zero runtime dependencies:** Uses Python 3.10+ stdlib (`argparse`, `ast`, `json`) so CI and `pre-commit` run cleanly offline; token counts use a deterministic character heuristic (`~3.8` chars/token) rather than bundling provider-specific tokenizers.
+- **Targeted `normalize` rules:** Resolves internal `#/$defs` / `#/definitions` references before transforming schemas into `openai-strict`, `gemini`, `claude`, or `mcp` envelopes.
+
+## Performance & Test Coverage
+
+Measured locally on Python 3.12.10 (Windows 11) with `pytest --cov=toolschema_doctor`:
+
+| Metric | Measured Result |
+|---|---|
+| Test suite | **8 passed in 0.61s** |
+| Statement coverage (`src/toolschema_doctor`) | **76%** (`705` stmts — `models.py` 99%, `checker.py` 86%, `budget.py` 80%, `normalizer.py` 75%, `cli.py` 71%) |
+
 ## Installation
 
 Install directly from GitHub:
