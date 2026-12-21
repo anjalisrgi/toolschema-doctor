@@ -4,9 +4,15 @@ All notable changes to `toolschema-doctor` are documented in this file.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-21
+
 ### Added
-- Provider compatibility matrix, invalid -> normalized JSON examples, and expanded edge-case coverage (`TSD008` circular `$ref`, `TSD009` depth/property/enum limits, `TSD010` mixed/empty enums, Claude/MCP/SARIF/GitHub outputs).
+- **Schema contract regression detection (`diff`)**: added `toolschema_doctor.diff` (`diff_tools`, `diff_schemas`, `SchemaDiffReport`, `SchemaChange`) and CLI `toolschema-doctor diff <baseline> <candidate>` detecting removed tools (`TSD101`), removed properties (`TSD102`), optional-to-required tightening (`TSD103`), type narrowing (`TSD104`), enum/constraint tightening (`TSD105`), newly introduced provider errors (`TSD106`), and token growth (`TSD107`).
+- Provider compatibility matrix, invalid -> normalized JSON examples, `Why vs Existing Tools` comparison, and expanded edge-case tests (`test_diff.py`, `test_provider_matrix_and_edge_cases.py`).
 - Added `SECURITY.md`, issue template, and PR template.
+
+### Fixed
+- Stripped `$schema`, `$id`, and `$comment` during `openai-strict` normalization (`normalizer.py`).
 
 ## [0.1.0] - 2026-12-21
 

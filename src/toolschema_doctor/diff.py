@@ -1,0 +1,433 @@
+"""Backwards-compatibility and breaking-change regression diffing for AI tool schemas."""
+
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any, Literal
+
+from toolschema_doctor.budget import compute_tool_budget
+from toolschema_doctor.checker import _resolve_json_pointer, audit_tools
+from toolschema_doctor.models import ALL_TARGETS, ToolSpec
+
+ChangeSeverity = Literal["breaking", "warning", "info"]
+
+
+@dataclass(frozen=True, slots=True)
+class SchemaChange:
+    """Single schema contract change between a baseline and candidate version."""
+
+    code: str
+    severity: ChangeSeverity
+    tool_name: str
+    json_path: str
+    message: str
+    old_value: Any = None
+    new_value: Any = None
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize schema change to a JSON-compatible dictionary."""
+        return asdict(self)
+
+
+@dataclass(slots=True)
+class SchemaDiffReport:
+    """Aggregated regression report comparing baseline vs candidate tool contracts."""
+
+    baseline_count: int
+    candidate_count: int
+    baseline_tokens: int
+    candidate_tokens: int
+    changes: list[SchemaChange] = field(default_factory=list)
+    targets: tuple[str, ...] = ALL_TARGETS
+
+    @property
+    def breaking_count(self) -> int:
+        return sum(1 for c in self.changes if c.severity == "breaking")
+
+    @property
+    def warning_count(self) -> int:
+        return sum(1 for c in self.changes if c.severity == "warning")
+
+    @property
+    def token_delta(self) -> int:
+        return self.candidate_tokens - self.baseline_tokens
+
+    def exit_code(self, *, strict: bool = False) -> int:
+        """Return 1 when breaking changes exist (or warnings with strict=True)."""
+        if self.breaking_count > 0:
+            return 1
+        if strict and self.warning_count > 0:
+            return 1
+        return 0
+
+    def to_dict(self) -> dict[str, Any]:
+        """Serialize full diff report to a JSON-compatible dict."""
+        return {
+            "summary": {
+                "baseline_tools": self.baseline_count,
+                "candidate_tools": self.candidate_count,
+                "breaking": self.breaking_count,
+                "warnings": self.warning_count,
+                "baseline_tokens": self.baseline_tokens,
+                "candidate_tokens": self.candidate_tokens,
+                "token_delta": self.token_delta,
+                "targets": list(self.targets),
+            },
+            "changes": [c.to_dict() for c in self.changes],
+        }
+
+
+def _deref(node: Any, root: dict[str, Any], seen: frozenset[str] = frozenset()) -> dict[str, Any]:
+    if not isinstance(node, dict):
+        return {}
+    ref = node.get("$ref")
+    if isinstance(ref, str) and ref.startswith("#/") and ref not in seen:
+        resolved = _resolve_json_pointer(root, ref)
+        if isinstance(resolved, dict):
+            merged = dict(_deref(resolved, root, seen | {ref}))
+            for k, v in node.items():
+                if k != "$ref":
+                    merged[k] = v
+            return merged
+    return node
+
+
+def _extract_type_set(node: dict[str, Any]) -> set[str]:
+    """Extract normalized JSON Schema primitive types from ``type`` / ``anyOf``."""
+    raw = node.get("type")
+    if isinstance(raw, str):
+        return {raw}
+    if isinstance(raw, list):
+        return {str(x) for x in raw}
+    if isinstance(node.get("anyOf"), list):
+        out: set[str] = set()
+        for variant in node["anyOf"]:
+            if isinstance(variant, dict):
+                out.update(_extract_type_set(variant))
+        return out
+    return set()
+
+
+def _types_compatible(old_types: set[str], new_types: set[str]) -> bool:
+    """Return True if every value accepted by ``new_types`` was compatible or widened cleanly.
+
+    Widening from ``integer`` -> ``number`` or adding ``null`` preserves valid calls;
+    removing accepted types (``string|null`` -> ``string`` or ``number`` -> ``integer``)
+    breaks existing callers or model expectations.
+    """
+    if not old_types or not new_types:
+        return True
+    if old_types <= new_types:
+        return True
+    return old_types == {"integer"} and "number" in new_types
+
+
+def _diff_node(
+    old_raw: dict[str, Any],
+    new_raw: dict[str, Any],
+    old_root: dict[str, Any],
+    new_root: dict[str, Any],
+    *,
+    tool_name: str,
+    path: str,
+    changes: list[SchemaChange],
+) -> None:
+    old = _deref(old_raw, old_root)
+    new = _deref(new_raw, new_root)
+
+    old_types = _extract_type_set(old)
+    new_types = _extract_type_set(new)
+    if not _types_compatible(old_types, new_types):
+        changes.append(
+            SchemaChange(
+                code="TSD104",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.type",
+                message=(
+                    f"Parameter type narrowed or changed from {sorted(old_types)} "
+                    f"to {sorted(new_types)}"
+                ),
+                old_value=sorted(old_types),
+                new_value=sorted(new_types),
+            )
+        )
+
+    old_enum = old.get("enum")
+    new_enum = new.get("enum")
+    if isinstance(old_enum, list) and isinstance(new_enum, list):
+        removed_enum = [v for v in old_enum if v not in new_enum]
+        if removed_enum:
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.enum",
+                    message=f"Removed allowed enum value(s): {removed_enum!r}",
+                    old_value=old_enum,
+                    new_value=new_enum,
+                )
+            )
+    elif old_enum is None and isinstance(new_enum, list):
+        changes.append(
+            SchemaChange(
+                code="TSD105",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.enum",
+                message=f"Added restrictive enum constraint {new_enum!r}",
+                old_value=None,
+                new_value=new_enum,
+            )
+        )
+
+    # Check tightened numeric/string bounds
+    for lower_kw in ("minimum", "exclusiveMinimum", "minLength", "minItems"):
+        old_v, new_v = old.get(lower_kw), new.get(lower_kw)
+        if isinstance(new_v, int | float) and (
+            old_v is None or (isinstance(old_v, int | float) and new_v > old_v)
+        ):
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.{lower_kw}",
+                    message=f"Constraint '{lower_kw}' tightened from {old_v!r} to {new_v!r}",
+                    old_value=old_v,
+                    new_value=new_v,
+                )
+            )
+
+    for upper_kw in ("maximum", "exclusiveMaximum", "maxLength", "maxItems"):
+        old_v, new_v = old.get(upper_kw), new.get(upper_kw)
+        if isinstance(new_v, int | float) and (
+            old_v is None or (isinstance(old_v, int | float) and new_v < old_v)
+        ):
+            changes.append(
+                SchemaChange(
+                    code="TSD105",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.{upper_kw}",
+                    message=f"Constraint '{upper_kw}' tightened from {old_v!r} to {new_v!r}",
+                    old_value=old_v,
+                    new_value=new_v,
+                )
+            )
+
+    if old.get("additionalProperties") is not False and new.get("additionalProperties") is False:
+        changes.append(
+            SchemaChange(
+                code="TSD105",
+                severity="breaking",
+                tool_name=tool_name,
+                json_path=f"{path}.additionalProperties",
+                message="Object switched to 'additionalProperties: false', rejecting extra fields",
+                old_value=old.get("additionalProperties"),
+                new_value=False,
+            )
+        )
+
+    old_props = old.get("properties") if isinstance(old.get("properties"), dict) else {}
+    new_props = new.get("properties") if isinstance(new.get("properties"), dict) else {}
+    old_req = set(old.get("required") or [])
+    new_req = set(new.get("required") or [])
+
+    for prop_name in sorted(old_props):
+        prop_path = f"{path}.properties.{prop_name}"
+        if prop_name not in new_props:
+            changes.append(
+                SchemaChange(
+                    code="TSD102",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=prop_path,
+                    message=f"Removed property '{prop_name}'",
+                    old_value=old_props[prop_name],
+                    new_value=None,
+                )
+            )
+            continue
+
+        if prop_name not in old_req and prop_name in new_req:
+            changes.append(
+                SchemaChange(
+                    code="TSD103",
+                    severity="breaking",
+                    tool_name=tool_name,
+                    json_path=f"{path}.required",
+                    message=f"Optional property '{prop_name}' became required",
+                    old_value=False,
+                    new_value=True,
+                )
+            )
+
+        _diff_node(
+            old_props[prop_name],
+            new_props[prop_name],
+            old_root,
+            new_root,
+            tool_name=tool_name,
+            path=prop_path,
+            changes=changes,
+        )
+
+    for prop_name in sorted(new_props):
+        if prop_name not in old_props:
+            prop_path = f"{path}.properties.{prop_name}"
+            if prop_name in new_req:
+                changes.append(
+                    SchemaChange(
+                        code="TSD103",
+                        severity="breaking",
+                        tool_name=tool_name,
+                        json_path=prop_path,
+                        message=f"Added new required property '{prop_name}'",
+                        old_value=None,
+                        new_value=new_props[prop_name],
+                    )
+                )
+            else:
+                changes.append(
+                    SchemaChange(
+                        code="TSD109",
+                        severity="info",
+                        tool_name=tool_name,
+                        json_path=prop_path,
+                        message=f"Added optional property '{prop_name}'",
+                        old_value=None,
+                        new_value=new_props[prop_name],
+                    )
+                )
+
+    if isinstance(old.get("items"), dict) and isinstance(new.get("items"), dict):
+        _diff_node(
+            old["items"],
+            new["items"],
+            old_root,
+            new_root,
+            tool_name=tool_name,
+            path=f"{path}.items",
+            changes=changes,
+        )
+
+
+def diff_schemas(
+    old_schema: dict[str, Any],
+    new_schema: dict[str, Any],
+    *,
+    tool_name: str = "<schema>",
+) -> list[SchemaChange]:
+    """Compare two raw JSON Schemas and return breaking/warning/info contract changes."""
+    changes: list[SchemaChange] = []
+    _diff_node(
+        old_schema,
+        new_schema,
+        old_schema,
+        new_schema,
+        tool_name=tool_name,
+        path="$",
+        changes=changes,
+    )
+    return changes
+
+
+def diff_tools(
+    baseline: list[ToolSpec],
+    candidate: list[ToolSpec],
+    *,
+    targets: tuple[str, ...] = ALL_TARGETS,
+) -> SchemaDiffReport:
+    """Compare baseline vs candidate toolsets for contract, budget, and provider drift."""
+    changes: list[SchemaChange] = []
+    old_by_name = {t.name: t for t in baseline if t.name}
+    new_by_name = {t.name: t for t in candidate if t.name}
+
+    baseline_tokens = sum(compute_tool_budget(t).total_tokens for t in baseline)
+    candidate_tokens = sum(compute_tool_budget(t).total_tokens for t in candidate)
+
+    for name in sorted(old_by_name):
+        if name not in new_by_name:
+            changes.append(
+                SchemaChange(
+                    code="TSD101",
+                    severity="breaking",
+                    tool_name=name,
+                    json_path="$",
+                    message=f"Tool '{name}' was removed",
+                    old_value=name,
+                    new_value=None,
+                )
+            )
+            continue
+
+        old_tool = old_by_name[name]
+        new_tool = new_by_name[name]
+        changes.extend(diff_schemas(old_tool.schema, new_tool.schema, tool_name=name))
+
+        old_budget = compute_tool_budget(old_tool)
+        new_budget = compute_tool_budget(new_tool)
+        delta = new_budget.total_tokens - old_budget.total_tokens
+        if delta >= 50 or (old_budget.total_tokens > 0 and delta / old_budget.total_tokens >= 0.25):
+            changes.append(
+                SchemaChange(
+                    code="TSD107",
+                    severity="warning",
+                    tool_name=name,
+                    json_path="$",
+                    message=(
+                        f"Token footprint grew by +{delta} tokens "
+                        f"({old_budget.total_tokens} -> {new_budget.total_tokens})"
+                    ),
+                    old_value=old_budget.total_tokens,
+                    new_value=new_budget.total_tokens,
+                )
+            )
+
+        if targets:
+            old_rep = audit_tools([old_tool], targets=targets)
+            new_rep = audit_tools([new_tool], targets=targets)
+            old_err_keys = {
+                (d.code, d.target) for d in old_rep.diagnostics if d.severity == "error"
+            }
+            for diag in new_rep.diagnostics:
+                if diag.severity == "error" and (diag.code, diag.target) not in old_err_keys:
+                    changes.append(
+                        SchemaChange(
+                            code="TSD106",
+                            severity="warning",
+                            tool_name=name,
+                            json_path=diag.json_path,
+                            message=(
+                                f"Introduced new {diag.target} incompatibility "
+                                f"({diag.code}): {diag.message}"
+                            ),
+                            old_value=None,
+                            new_value=diag.code,
+                        )
+                    )
+
+    for name in sorted(new_by_name):
+        if name not in old_by_name:
+            changes.append(
+                SchemaChange(
+                    code="TSD108",
+                    severity="info",
+                    tool_name=name,
+                    json_path="$",
+                    message=f"Added new tool '{name}'",
+                    old_value=None,
+                    new_value=name,
+                )
+            )
+
+    return SchemaDiffReport(
+        baseline_count=len(baseline),
+        candidate_count=len(candidate),
+        baseline_tokens=baseline_tokens,
+        candidate_tokens=candidate_tokens,
+        changes=changes,
+        targets=targets,
+    )

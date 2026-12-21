@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from toolschema_doctor.checker import audit_tools
+from toolschema_doctor.diff import SchemaDiffReport, diff_tools
 from toolschema_doctor.loader import load_tools_from_paths
 from toolschema_doctor.models import (
     ALL_TARGETS,
@@ -92,6 +93,37 @@ def _export_normalized_bundle(normalized: list[dict[str, Any]], target: str) -> 
     return normalized
 
 
+def _format_diff_text(report: SchemaDiffReport) -> str:
+    sign = "+" if report.token_delta > 0 else ""
+    lines = [
+        f"toolschema-doctor diff: {report.baseline_count} -> {report.candidate_count} tool(s) "
+        f"(tokens: {report.baseline_tokens} -> {report.candidate_tokens}, "
+        f"{sign}{report.token_delta})",
+    ]
+    if not report.changes:
+        lines.append("PASS: No contract regressions detected.")
+        return "\n".join(lines)
+    lines.append("")
+    for ch in report.changes:
+        badge = ch.severity.upper()
+        lines.append(f"[{badge}] {ch.code} {ch.tool_name} at {ch.json_path}: {ch.message}")
+    lines.append("")
+    lines.append(
+        f"Summary: {report.breaking_count} breaking, {report.warning_count} warning(s)."
+    )
+    return "\n".join(lines)
+
+
+def _format_diff_github(report: SchemaDiffReport) -> str:
+    lines: list[str] = []
+    for ch in report.changes:
+        if ch.severity == "info":
+            continue
+        level = "error" if ch.severity == "breaking" else "warning"
+        lines.append(f"::{level}::{ch.code} [{ch.tool_name}] ({ch.json_path}): {ch.message}")
+    return "\n".join(lines) if lines else "toolschema-doctor diff: no contract regressions."
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entry point for the ``toolschema-doctor`` CLI."""
     parser = argparse.ArgumentParser(
@@ -129,6 +161,25 @@ def main(argv: list[str] | None = None) -> int:
     p_budget.add_argument("paths", nargs="*", default=["."], help="Files or directories to scan.")
     p_budget.add_argument("--max-tokens", type=int, default=DEFAULT_MAX_TOTAL_TOKENS)
     p_budget.add_argument("--json", action="store_true", help="Emit JSON output.")
+
+    p_diff = sub.add_parser(
+        "diff",
+        help="Detect breaking contract changes and token regressions between two tool specs.",
+    )
+    p_diff.add_argument("baseline", help="Baseline JSON/Python tool file or directory.")
+    p_diff.add_argument("candidate", help="Candidate JSON/Python tool file or directory.")
+    p_diff.add_argument(
+        "--targets",
+        default=",".join(ALL_TARGETS),
+        help="Comma-separated targets for compatibility drift checks.",
+    )
+    p_diff.add_argument("--strict", action="store_true", help="Treat warnings as failures.")
+    p_diff.add_argument(
+        "--format",
+        choices=("text", "json", "github"),
+        default="text",
+        help="Output format.",
+    )
 
     args = parser.parse_args(argv)
 
@@ -184,5 +235,28 @@ def main(argv: list[str] | None = None) -> int:
         else:
             print(_format_budget_table(report))
         return 1 if report.total_tokens > args.max_tokens or load_diags else 0
+
+    if args.command == "diff":
+        try:
+            targets = _parse_targets(args.targets)
+        except ValueError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+
+        base_tools, base_diags = load_tools_from_paths([Path(args.baseline)])
+        cand_tools, cand_diags = load_tools_from_paths([Path(args.candidate)])
+        for d in (*base_diags, *cand_diags):
+            print(f"[ERROR] {d.source}: {d.message}", file=sys.stderr)
+        if base_diags or cand_diags:
+            return 2
+
+        diff_report = diff_tools(base_tools, cand_tools, targets=targets)
+        if args.format == "json":
+            print(json.dumps(diff_report.to_dict(), indent=2))
+        elif args.format == "github":
+            print(_format_diff_github(diff_report))
+        else:
+            print(_format_diff_text(diff_report))
+        return diff_report.exit_code(strict=args.strict)
 
     return 2

@@ -14,13 +14,24 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 3. **Anthropic Claude (`input_schema`)** requires a root `"type": "object"` schema and clear parameter documentation.
 4. **MCP (`tools/list`)** tool catalogs silently accumulate 1,000s of schema tokens, duplicate/shadowed tool names (`fetch-item` vs `fetch_item`), and unresolved `$ref`s.
 
-`toolschema-doctor` catches every incompatibility statically **and** can auto-normalize schemas into provider-ready output (`normalize`) or scan `@tool` functions directly from Python `.py` source files via AST **without importing or executing your code**.
+`toolschema-doctor` catches every incompatibility statically, can auto-normalize schemas into provider-ready output (`normalize`), scan `@tool` functions directly from Python `.py` source files via AST **without executing your code**, and enforce backwards-compatibility via **`diff` breaking-change regression gates**.
+
+## Why `toolschema-doctor` vs Existing Tools?
+
+| Tool | What it handles well | Where it falls short for AI tool schemas |
+|---|---|---|
+| `jsonschema` / AJV | Validates generic Draft-07 / 2020-12 syntax | Does not know OpenAI `strict: true` rules (`additionalProperties: false`, all fields in `required`) or Gemini's banned keyword list (`$defs`, `$ref`, `default`, array `type`) |
+| Pydantic / TypeScript Zod | Generates a single framework schema at runtime | Executes application code, differs per framework, and lacks CI cross-provider diff/regression checks across MCP/Claude/OpenAI/Gemini |
+| **toolschema-doctor** | Audits, diffs, normalizes, and budgets tool schemas across all 4 targets statically | Designed specifically as a zero-dependency CI/pre-commit quality gate and contract diff tool (`SARIF`, GitHub annotations, JSON) |
+
+**Who should use it:** AI platform engineers, GenAI QA architects, and MCP server maintainers shipping shared tool definitions across OpenAI, Gemini, Claude, and MCP harnesses.
 
 ## Supported Inputs & Targets
 
 - **Input formats:** OpenAI Chat/Responses tools, OpenAI `response_format` JSON Schema, Anthropic `input_schema`, Gemini `functionDeclarations`, MCP `tools/list` (including JSON-RPC envelopes), raw JSON Schema files, and static Python `@tool` AST extraction.
 - **Provider targets:** `openai-strict`, `gemini`, `claude`, `mcp`
 - **CI formats:** Human text (`text`), JSON (`json`), GitHub Actions annotations (`github`), and GitHub Code Scanning SARIF 2.1.0 (`sarif`).
+- **Contract diffing:** `toolschema-doctor diff <baseline> <candidate>` blocks breaking contract changes (`TSD101`–`TSD109`) before agent tool updates ship.
 
 ## Diagnostic Rules
 
@@ -38,6 +49,8 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 | `TSD010` | warning | Empty enums or mixed enum value types |
 | `TSD011` | warning | Per-tool or combined context-window token budget overrun |
 | `TSD012` | warning | Empty `{}` root schema (`mcp`) or terse tool descriptions |
+| `TSD101`–`TSD105` | breaking | Contract regression (`diff`): tool removed, property removed, optional -> required, type narrowed, enum/constraint tightened |
+| `TSD106`–`TSD109` | warning/info | Contract drift (`diff`): new provider error introduced, >=25% / +50 token growth, new tool or optional property added |
 
 ## Provider Compatibility Matrix
 
@@ -148,10 +161,11 @@ Measured locally on Python 3.12.10 (Windows 11) with `pytest --cov=toolschema_do
 
 | Metric | Measured Result |
 |---|---|
-| Test suite | **10 passed in 1.18s** |
-| Statement coverage (`src/toolschema_doctor`) | **79%** (`705` stmts — `models.py` 99%, `checker.py` 90%, `budget.py` 80%, `cli.py` 79%, `normalizer.py` 76%) |
-| 100 synthetic schemas audit (`audit_tools`) | **8.98 ms** |
-| 100 synthetic schemas normalize (`openai-strict`) | **4.89 ms** |
+| Test suite | **13 passed in 1.01s** |
+| Statement coverage (`src/toolschema_doctor`) | **79%** (`906` stmts — `models.py` 99%, `checker.py` 90%, `diff.py` 84%, `budget.py` 80%, `cli.py` 77%, `normalizer.py` 76%) |
+| 100 synthetic schemas audit (`audit_tools`) | **7.66 ms** |
+| 100 synthetic schemas normalize (`openai-strict`) | **4.06 ms** |
+| 100 synthetic schemas regression diff (`diff_tools`) | **28.26 ms** (`200` breaking changes detected) |
 
 ## Installation
 
@@ -197,17 +211,27 @@ toolschema-doctor normalize mcp_tools.json --target gemini -o gemini_tools.json
 toolschema-doctor budget tools/ --max-tokens 4000
 ```
 
+### 4. Block breaking schema regressions in CI (`diff`)
+
+Compare a released baseline against a PR candidate (`diff` exits non-zero when parameters are removed, optional fields become `required`, types narrow, or enum values are dropped):
+
+```bash
+toolschema-doctor diff v1_tools.json v2_tools.json --format text
+toolschema-doctor diff v1_tools.json v2_tools.json --format github --strict
+```
+
 ## Python Library API
 
 ```python
 from pathlib import Path
-from toolschema_doctor import load_tools_from_paths, audit_tools, normalize_tool
+from toolschema_doctor import audit_tools, diff_tools, load_tools_from_paths, normalize_tool
 
 tools, load_errors = load_tools_from_paths([Path("tools.json")])
 report = audit_tools(tools, targets=("openai-strict", "gemini"), initial_diagnostics=load_errors)
 print(report.error_count, report.total_tokens)
 
 gemini_tools = [normalize_tool(t, target="gemini") for t in tools]
+diff_report = diff_tools(tools, updated_tools)
 ```
 
 ## Pre-commit & GitHub Action
@@ -216,7 +240,7 @@ gemini_tools = [normalize_tool(t, target="gemini") for t in tools]
 
 ```yaml
 - repo: https://github.com/anjalisrgi/toolschema-doctor
-  rev: v0.1.0
+  rev: v0.2.0
   hooks:
     - id: toolschema-doctor
       args: [--targets, "openai-strict,gemini,claude,mcp"]
@@ -225,7 +249,7 @@ gemini_tools = [normalize_tool(t, target="gemini") for t in tools]
 GitHub Actions workflow step:
 
 ```yaml
-- uses: anjalisrgi/toolschema-doctor@v0.1.0
+- uses: anjalisrgi/toolschema-doctor@v0.2.0
   with:
     paths: tools/
     targets: openai-strict,gemini
