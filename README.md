@@ -39,6 +39,90 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 | `TSD011` | warning | Per-tool or combined context-window token budget overrun |
 | `TSD012` | warning | Empty `{}` root schema (`mcp`) or terse tool descriptions |
 
+## Provider Compatibility Matrix
+
+| Rule / Feature | OpenAI Strict (`strict: true`) | Google Gemini (`FunctionDeclaration`) | Anthropic Claude (`input_schema`) | MCP (`tools/list`) |
+|---|---|---|---|---|
+| Root `"type": "object"` | Required on objects | Required on objects | Required (`TSD006`) | Recommended |
+| `"additionalProperties": false` | Required on every object (`TSD004`) | Rejected (`TSD006`) | Allowed | Allowed |
+| Optional properties omitted from `"required"` | Rejected (`TSD005`; must be nullable + listed) | Allowed | Allowed | Allowed |
+| `$schema`, `$defs`, `$ref`, `default` | `$defs`/`$ref` inlined cleanly; constraints stripped | Rejected (`TSD006`; must inline/strip) | `$ref` allowed (stripped on export) | Allowed |
+| Nullable fields | `"type": ["string", "null"]` or `anyOf` + `null` | Single `"type"` + `"nullable": true` (`TSD006`) | Standard JSON Schema | Standard JSON Schema |
+| Empty `"properties": {}` object | Valid with `additionalProperties: false` | Rejected (`TSD007`) | Valid | Warn if root `{}` (`TSD012`) |
+
+## Before / After Normalization Example
+
+Input schema containing `$schema`, an optional field `labels` with `type: ["array", "null"]` and `default: []`, and missing `additionalProperties: false`:
+
+```json
+{
+  "name": "create_issue",
+  "description": "Create an issue in a repository.",
+  "inputSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "repo": { "type": "string", "description": "owner/name" },
+      "labels": {
+        "type": ["array", "null"],
+        "items": { "type": "string" },
+        "default": [],
+        "description": "Optional label names"
+      }
+    },
+    "required": ["repo"]
+  }
+}
+```
+
+Output from `toolschema-doctor normalize tools.json --target openai-strict`:
+
+```json
+{
+  "type": "function",
+  "function": {
+    "name": "create_issue",
+    "description": "Create an issue in a repository.",
+    "strict": true,
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "repo": { "type": "string", "description": "owner/name" },
+        "labels": {
+          "type": ["array", "null"],
+          "items": { "type": "string" },
+          "description": "Optional label names"
+        }
+      },
+      "required": ["repo", "labels"],
+      "additionalProperties": false
+    }
+  }
+}
+```
+
+Output from `toolschema-doctor normalize tools.json --target gemini`:
+
+```json
+{
+  "name": "create_issue",
+  "description": "Create an issue in a repository.",
+  "parameters": {
+    "type": "object",
+    "properties": {
+      "repo": { "type": "string", "description": "owner/name" },
+      "labels": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Optional label names",
+        "nullable": true
+      }
+    },
+    "required": ["repo"]
+  }
+}
+```
+
 ## Architecture
 
 ```mermaid
@@ -64,8 +148,10 @@ Measured locally on Python 3.12.10 (Windows 11) with `pytest --cov=toolschema_do
 
 | Metric | Measured Result |
 |---|---|
-| Test suite | **8 passed in 0.61s** |
-| Statement coverage (`src/toolschema_doctor`) | **76%** (`705` stmts — `models.py` 99%, `checker.py` 86%, `budget.py` 80%, `normalizer.py` 75%, `cli.py` 71%) |
+| Test suite | **10 passed in 1.18s** |
+| Statement coverage (`src/toolschema_doctor`) | **79%** (`705` stmts — `models.py` 99%, `checker.py` 90%, `budget.py` 80%, `cli.py` 79%, `normalizer.py` 76%) |
+| 100 synthetic schemas audit (`audit_tools`) | **8.98 ms** |
+| 100 synthetic schemas normalize (`openai-strict`) | **4.89 ms** |
 
 ## Installation
 

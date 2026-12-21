@@ -28,6 +28,9 @@ _GEMINI_STRIP_KEYS = frozenset(
 
 _OPENAI_STRICT_STRIP_KEYS = frozenset(
     {
+        "$schema",
+        "$id",
+        "$comment",
         "minLength",
         "maxLength",
         "minimum",
