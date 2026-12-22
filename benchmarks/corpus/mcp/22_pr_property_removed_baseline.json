@@ -1,0 +1,27 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "name": "create_pr",
+        "description": "Create a GitHub pull request.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string",
+              "description": "PR title"
+            },
+            "draft": {
+              "type": "boolean",
+              "description": "Draft flag"
+            }
+          },
+          "required": [
+            "title"
+          ]
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "name": "analyze_ast",
+  "description": "Analyze expression tree.",
+  "input_schema": {
+    "$defs": {
+      "Expr": {
+        "type": "object",
+        "properties": {
+          "literal": {
+            "type": "number",
+            "description": "Numeric literal"
+          },
+          "call": {
+            "$ref": "#/$defs/CallExpr"
+          }
+        }
+      },
+      "CallExpr": {
+        "type": "object",
+        "properties": {
+          "fn": {
+            "type": "string",
+            "description": "Function"
+          },
+          "arg": {
+            "$ref": "#/$defs/Expr"
+          }
+        }
+      }
+    },
+    "$ref": "#/$defs/Expr"
+  }
+}

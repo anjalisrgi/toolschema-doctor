@@ -3,7 +3,7 @@
 [![CI](https://github.com/anjalisrgi/toolschema-doctor/actions/workflows/ci.yml/badge.svg)](https://github.com/anjalisrgi/toolschema-doctor/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-Detect breaking AI tool schema changes across OpenAI, Claude, Gemini, and MCP before deployment. Python CLI with contract diffing and CI integration (`toolschema-doctor`).
+Catch breaking AI tool schema changes across OpenAI, Claude, Gemini, and MCP. Python CLI for contract regression testing in CI (`toolschema-doctor`).
 
 ## Why `toolschema-doctor`?
 
@@ -155,20 +155,36 @@ flowchart LR
 - **Zero runtime dependencies:** Uses Python 3.10+ stdlib (`argparse`, `ast`, `json`) so CI and `pre-commit` run cleanly offline; token counts use a deterministic character heuristic (`~3.8` chars/token) rather than bundling provider-specific tokenizers.
 - **Targeted `normalize` rules:** Resolves internal `#/$defs` / `#/definitions` references before transforming schemas into `openai-strict`, `gemini`, `claude`, or `mcp` envelopes.
 
-## Performance & Test Coverage
+## Performance & Accuracy Benchmarks
 
-Measured locally on Python 3.12.10 (Windows 11 AMD64, 3 warmup + 20 timed trials) using [`benchmarks/benchmark_suite.py`](benchmarks/benchmark_suite.py):
+Measured locally on Python 3.12.10 (Windows 11 AMD64, 3 warmup + 20 timed trials, nearest-rank `p95`) using [`benchmarks/run_performance.py`](benchmarks/run_performance.py) and [`benchmarks/run_accuracy.py`](benchmarks/run_accuracy.py):
+
+### Latency & Memory
+
+| Workload | Median | p95 (nearest-rank) | Peak Memory |
+|---|---|---|---|
+| Test suite (`pytest -q`) | **38 passed** | — | — |
+| 100 synthetic schemas audit (`audit_tools`) | **11.06 ms** | **11.22 ms** | **137.9 KiB** |
+| 100 synthetic schemas normalize (`openai-strict`) | **6.83 ms** | **7.25 ms** | **134.4 KiB** |
+| 100 synthetic schemas regression diff (`diff_tools`) | **44.20 ms** | **46.32 ms** | **58.3 KiB** |
+| 22 multi-provider corpus pairs (`diff_tools`) | **10.54 ms** | **11.11 ms** | **12.6 KiB** |
+
+### Contract Regression Accuracy (`benchmarks/corpus/`)
+
+Evaluated across **22 labeled schema pairs** spanning OpenAI, Claude, Gemini, and MCP (`input` and `output` contracts, `$defs`/`$ref` recursion, nested arrays, structured `anyOf` unions, and unsupported `oneOf`/`allOf`/unresolved `$ref` cases):
 
 | Metric | Measured Result |
 |---|---|
-| Test suite (`pytest -q`) | **27 passed in 1.72s** |
-| 100 synthetic schemas audit (`audit_tools`) | **median 9.82 ms** (`p95 13.50 ms`, `peak 137.9 KiB`) |
-| 100 synthetic schemas normalize (`openai-strict`) | **median 6.46 ms** (`p95 7.60 ms`, `peak 134.4 KiB`) |
-| 100 synthetic schemas regression diff (`diff_tools`) | **median 15.46 ms** (`p95 22.10 ms`, `peak 58.3 KiB`) |
+| Precision | **100.00%** (`0` false positives) |
+| Recall | **100.00%** (`0` false negatives) |
+| Failure location accuracy | **100.00%** |
+| Unsupported / inconclusive (`TSD110`) | **3 / 3** flagged explicitly |
 
 Reproduce locally:
 
 ```bash
+python benchmarks/run_accuracy.py
+python benchmarks/run_performance.py
 python benchmarks/benchmark_suite.py
 ```
 
@@ -218,11 +234,11 @@ toolschema-doctor budget tools/ --max-tokens 4000
 
 ### 4. Block breaking schema regressions in CI (`diff`)
 
-Compare a released baseline against a PR candidate (`diff` exits non-zero when parameters are removed, optional fields become `required`, types narrow, or enum values are dropped):
+Compare a released baseline against a PR candidate explicitly in `input` (caller-to-tool, default) or `output` (tool-to-consumer) direction:
 
 ```bash
-toolschema-doctor diff v1_tools.json v2_tools.json --format text
-toolschema-doctor diff v1_tools.json v2_tools.json --format github --strict
+toolschema-doctor diff v1_tools.json v2_tools.json --direction input --format text
+toolschema-doctor diff v1_tools.json v2_tools.json --direction output --format github --strict
 ```
 
 ## Python Library API
@@ -245,7 +261,7 @@ diff_report = diff_tools(tools, updated_tools)
 
 ```yaml
 - repo: https://github.com/anjalisrgi/toolschema-doctor
-  rev: v0.2.0
+  rev: v0.3.0
   hooks:
     - id: toolschema-doctor
       args: [--targets, "openai-strict,gemini,claude,mcp"]
@@ -254,7 +270,7 @@ diff_report = diff_tools(tools, updated_tools)
 GitHub Actions workflow step:
 
 ```yaml
-- uses: anjalisrgi/toolschema-doctor@v0.2.0
+- uses: anjalisrgi/toolschema-doctor@v0.3.0
   with:
     paths: tools/
     targets: openai-strict,gemini

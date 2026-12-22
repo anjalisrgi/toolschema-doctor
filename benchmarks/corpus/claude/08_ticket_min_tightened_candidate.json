@@ -1,0 +1,22 @@
+{
+  "name": "update_ticket",
+  "description": "Update support ticket priority.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "ticket_id": {
+        "type": "string",
+        "description": "Ticket ID"
+      },
+      "priority": {
+        "type": "integer",
+        "minimum": 2,
+        "description": "Priority"
+      }
+    },
+    "required": [
+      "ticket_id",
+      "priority"
+    ]
+  }
+}

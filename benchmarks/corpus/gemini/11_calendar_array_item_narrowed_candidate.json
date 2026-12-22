@@ -1,0 +1,29 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "schedule_meeting",
+      "description": "Create calendar event.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "attendees": {
+            "type": "array",
+            "description": "Attendee list",
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "description": "Role"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "attendees"
+        ]
+      }
+    }
+  ]
+}

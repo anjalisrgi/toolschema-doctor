@@ -1,0 +1,21 @@
+{
+  "name": "classify_ticket",
+  "description": "Classify support ticket category.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "category": {
+        "type": "string",
+        "enum": [
+          "bug",
+          "feature",
+          "security"
+        ],
+        "description": "Category"
+      }
+    },
+    "required": [
+      "category"
+    ]
+  }
+}

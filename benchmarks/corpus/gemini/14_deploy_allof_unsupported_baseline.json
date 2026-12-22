@@ -1,0 +1,28 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "deploy_service",
+      "description": "Deploy service revision.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "rollout": {
+            "description": "Rollout rules",
+            "allOf": [
+              {
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "canary": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

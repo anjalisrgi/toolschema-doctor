@@ -1,0 +1,30 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "connect_workspace",
+        "description": "Authenticate workspace connector.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "auth": {
+              "description": "Credentials",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "oauth_token": {
+                      "type": "string"
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "name": "route_model",
+        "description": "Select inference routing strategy.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "strategy": {
+              "description": "Routing mode",
+              "oneOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            }
+          }
+        }
+      }
+    ]
+  }
+}

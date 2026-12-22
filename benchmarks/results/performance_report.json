@@ -1,0 +1,42 @@
+{
+  "environment": {
+    "python": "3.12.10",
+    "system": "Windows",
+    "release": "11",
+    "machine": "AMD64",
+    "percentile_method": "nearest_rank",
+    "warmup_trials": 3,
+    "timed_trials": 20
+  },
+  "synthetic_100": {
+    "audit_tools": {
+      "median_ms": 11.06,
+      "p95_ms": 11.22,
+      "peak_kib": 137.9
+    },
+    "normalize_openai_strict": {
+      "median_ms": 6.83,
+      "p95_ms": 7.25,
+      "peak_kib": 134.4
+    },
+    "diff_tools": {
+      "median_ms": 44.2,
+      "p95_ms": 46.32,
+      "peak_kib": 58.3
+    }
+  },
+  "corpus": {
+    "case_pairs": 22,
+    "baseline_tools": 30,
+    "audit_all_corpus_tools": {
+      "median_ms": 2.4,
+      "p95_ms": 2.71,
+      "peak_kib": 20.1
+    },
+    "diff_all_corpus_pairs": {
+      "median_ms": 10.54,
+      "p95_ms": 11.11,
+      "peak_kib": 12.6
+    }
+  }
+}

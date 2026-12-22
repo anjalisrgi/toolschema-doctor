@@ -1,0 +1,24 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "fetch_document",
+      "description": "Fetch document metadata and optional text.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "include_body": {
+            "type": "boolean",
+            "description": "Include full text"
+          },
+          "doc_id": {
+            "type": "string",
+            "description": "Document ID"
+          }
+        },
+        "required": [
+          "doc_id"
+        ]
+      }
+    }
+  ]
+}

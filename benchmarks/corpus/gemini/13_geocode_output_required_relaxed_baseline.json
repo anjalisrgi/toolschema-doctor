@@ -1,0 +1,25 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "geocode_address",
+      "description": "Return coordinates for address.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "lat": {
+            "type": "number",
+            "description": "Latitude"
+          },
+          "lng": {
+            "type": "number",
+            "description": "Longitude"
+          }
+        },
+        "required": [
+          "lat",
+          "lng"
+        ]
+      }
+    }
+  ]
+}

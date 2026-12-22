@@ -1,0 +1,24 @@
+{
+  "name": "execute_sql",
+  "description": "Execute read-only SQL query.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "dialect": {
+        "type": "string",
+        "enum": [
+          "postgres",
+          "sqlite"
+        ],
+        "description": "SQL dialect"
+      },
+      "sql": {
+        "type": "string",
+        "description": "Query"
+      }
+    },
+    "required": [
+      "sql"
+    ]
+  }
+}

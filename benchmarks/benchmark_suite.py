@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import platform
 import statistics
 import time
@@ -42,6 +43,17 @@ def build_synthetic_tools(count: int = 100, *, mutate: bool = False) -> list[dic
     return tools
 
 
+def nearest_rank_percentile(values: list[float], percentile: float) -> float:
+    """Compute the nearest-rank percentile (0 < percentile <= 100) for non-empty values."""
+    if not values:
+        raise ValueError("values must not be empty")
+    if not 0 < percentile <= 100:
+        raise ValueError("percentile must be in (0, 100]")
+    ordered = sorted(values)
+    idx = min(len(ordered) - 1, max(0, math.ceil((percentile / 100.0) * len(ordered)) - 1))
+    return ordered[idx]
+
+
 def _measure(fn, *, warmup: int = 3, trials: int = 20) -> tuple[float, float, float]:
     for _ in range(warmup):
         fn()
@@ -54,9 +66,11 @@ def _measure(fn, *, warmup: int = 3, trials: int = 20) -> tuple[float, float, fl
     fn()
     _, peak = tracemalloc.get_traced_memory()
     tracemalloc.stop()
-    ordered = sorted(durations_ms)
-    p95_idx = min(len(ordered) - 1, int(0.95 * len(ordered)))
-    return statistics.median(ordered), ordered[p95_idx], peak / 1024.0
+    return (
+        statistics.median(durations_ms),
+        nearest_rank_percentile(durations_ms, 95.0),
+        peak / 1024.0,
+    )
 
 
 def main() -> None:

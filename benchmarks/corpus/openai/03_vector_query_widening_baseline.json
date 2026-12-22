@@ -1,0 +1,28 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "query_vectors",
+        "description": "Query semantic embeddings index.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Query text"
+            },
+            "top_k": {
+              "type": "integer",
+              "description": "Top K"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    }
+  ]
+}

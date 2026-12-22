@@ -1,0 +1,24 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "name": "git_log",
+        "description": "Inspect recent git commits.",
+        "inputSchema": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "description": "Commit count"
+            }
+          },
+          "required": [
+            "limit"
+          ]
+        }
+      }
+    ]
+  }
+}

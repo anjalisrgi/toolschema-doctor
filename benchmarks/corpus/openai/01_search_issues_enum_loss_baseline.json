@@ -1,0 +1,35 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "search_issues",
+        "description": "Search repository issues by status.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "type": "string",
+              "description": "Search terms"
+            },
+            "state": {
+              "type": "string",
+              "enum": [
+                "open",
+                "closed",
+                "all"
+              ],
+              "description": "State filter"
+            }
+          },
+          "required": [
+            "query",
+            "state"
+          ]
+        }
+      }
+    }
+  ]
+}

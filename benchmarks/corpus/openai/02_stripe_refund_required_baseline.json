@@ -1,0 +1,25 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "create_refund",
+        "description": "Issue a refund for a payment charge.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "charge_id": {
+              "type": "string",
+              "description": "Stripe charge ID"
+            }
+          },
+          "required": [
+            "charge_id"
+          ]
+        }
+      }
+    }
+  ]
+}

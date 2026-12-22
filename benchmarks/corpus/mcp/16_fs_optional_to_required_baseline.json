@@ -1,0 +1,27 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "name": "read_file",
+        "description": "Read UTF-8 file contents.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "type": "string",
+              "description": "File path"
+            },
+            "encoding": {
+              "type": "string",
+              "description": "Text encoding"
+            }
+          },
+          "required": [
+            "path"
+          ]
+        }
+      }
+    ]
+  }
+}

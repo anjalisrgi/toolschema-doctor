@@ -1,0 +1,20 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "get_forecast",
+      "description": "Get weather forecast.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "City"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    }
+  ]
+}

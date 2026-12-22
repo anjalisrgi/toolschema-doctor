@@ -1,0 +1,284 @@
+{
+  "corpus_version": "1.0",
+  "total_cases": 22,
+  "summary": {
+    "true_positives": 14,
+    "false_positives": 0,
+    "true_negatives": 5,
+    "false_negatives": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1": 1.0,
+    "unsupported_expected": 3,
+    "unsupported_detected": 3,
+    "location_accuracy": 1.0
+  },
+  "cases": [
+    {
+      "id": "openai-01",
+      "provider": "openai",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.68,
+      "detected_codes": [
+        "TSD105"
+      ]
+    },
+    {
+      "id": "openai-02",
+      "provider": "openai",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.484,
+      "detected_codes": [
+        "TSD103",
+        "TSD107"
+      ]
+    },
+    {
+      "id": "openai-03",
+      "provider": "openai",
+      "direction": "input",
+      "expected": "compatible",
+      "predicted": "compatible",
+      "matched_location": false,
+      "latency_ms": 0.478,
+      "detected_codes": [
+        "TSD109",
+        "TSD107"
+      ]
+    },
+    {
+      "id": "openai-04",
+      "provider": "openai",
+      "direction": "output",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.676,
+      "detected_codes": [
+        "TSD104"
+      ]
+    },
+    {
+      "id": "openai-05",
+      "provider": "openai",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.84,
+      "detected_codes": [
+        "TSD104"
+      ]
+    },
+    {
+      "id": "claude-06",
+      "provider": "claude",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.513,
+      "detected_codes": [
+        "TSD105"
+      ]
+    },
+    {
+      "id": "claude-07",
+      "provider": "claude",
+      "direction": "input",
+      "expected": "compatible",
+      "predicted": "compatible",
+      "matched_location": false,
+      "latency_ms": 0.597,
+      "detected_codes": [
+        "TSD109"
+      ]
+    },
+    {
+      "id": "claude-08",
+      "provider": "claude",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.478,
+      "detected_codes": [
+        "TSD105"
+      ]
+    },
+    {
+      "id": "claude-09",
+      "provider": "claude",
+      "direction": "output",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.407,
+      "detected_codes": [
+        "TSD105"
+      ]
+    },
+    {
+      "id": "claude-10",
+      "provider": "claude",
+      "direction": "input",
+      "expected": "compatible",
+      "predicted": "compatible",
+      "matched_location": false,
+      "latency_ms": 1.158,
+      "detected_codes": []
+    },
+    {
+      "id": "gemini-11",
+      "provider": "gemini",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.772,
+      "detected_codes": [
+        "TSD104"
+      ]
+    },
+    {
+      "id": "gemini-12",
+      "provider": "gemini",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.465,
+      "detected_codes": [
+        "TSD101"
+      ]
+    },
+    {
+      "id": "gemini-13",
+      "provider": "gemini",
+      "direction": "output",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.555,
+      "detected_codes": [
+        "TSD103",
+        "TSD106"
+      ]
+    },
+    {
+      "id": "gemini-14",
+      "provider": "gemini",
+      "direction": "input",
+      "expected": "inconclusive",
+      "predicted": "inconclusive",
+      "matched_location": true,
+      "latency_ms": 0.748,
+      "detected_codes": [
+        "TSD110"
+      ]
+    },
+    {
+      "id": "gemini-15",
+      "provider": "gemini",
+      "direction": "input",
+      "expected": "compatible",
+      "predicted": "compatible",
+      "matched_location": false,
+      "latency_ms": 0.567,
+      "detected_codes": []
+    },
+    {
+      "id": "mcp-16",
+      "provider": "mcp",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.488,
+      "detected_codes": [
+        "TSD103"
+      ]
+    },
+    {
+      "id": "mcp-17",
+      "provider": "mcp",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.46,
+      "detected_codes": [
+        "TSD105",
+        "TSD106"
+      ]
+    },
+    {
+      "id": "mcp-18",
+      "provider": "mcp",
+      "direction": "input",
+      "expected": "inconclusive",
+      "predicted": "inconclusive",
+      "matched_location": true,
+      "latency_ms": 0.51,
+      "detected_codes": [
+        "TSD110",
+        "TSD106"
+      ]
+    },
+    {
+      "id": "mcp-19",
+      "provider": "mcp",
+      "direction": "input",
+      "expected": "compatible",
+      "predicted": "compatible",
+      "matched_location": false,
+      "latency_ms": 2.656,
+      "detected_codes": [
+        "TSD108",
+        "TSD108"
+      ]
+    },
+    {
+      "id": "mcp-20",
+      "provider": "mcp",
+      "direction": "output",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.472,
+      "detected_codes": [
+        "TSD105"
+      ]
+    },
+    {
+      "id": "mcp-21",
+      "provider": "mcp",
+      "direction": "input",
+      "expected": "inconclusive",
+      "predicted": "inconclusive",
+      "matched_location": true,
+      "latency_ms": 0.542,
+      "detected_codes": [
+        "TSD110"
+      ]
+    },
+    {
+      "id": "mcp-22",
+      "provider": "mcp",
+      "direction": "input",
+      "expected": "breaking",
+      "predicted": "breaking",
+      "matched_location": true,
+      "latency_ms": 0.584,
+      "detected_codes": [
+        "TSD102"
+      ]
+    }
+  ]
+}

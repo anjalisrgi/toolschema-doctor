@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "toolschema-doctor"
-version = "0.2.0"
+version = "0.3.0"
 description = "Zero-dependency cross-provider linter, normalizer, and token-budget auditor for AI agent & MCP tool JSON Schemas (OpenAI Strict, Gemini, Claude, MCP)."
 readme = "README.md"
 license = {text = "MIT"}

@@ -1,0 +1,24 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "name": "evaluate_response",
+        "description": "Return groundedness score.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "confidence": {
+              "type": "number",
+              "minimum": 0.0,
+              "description": "Score"
+            }
+          },
+          "required": [
+            "confidence"
+          ]
+        }
+      }
+    ]
+  }
+}

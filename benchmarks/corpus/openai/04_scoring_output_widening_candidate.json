@@ -1,0 +1,25 @@
+{
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "score_lead",
+        "description": "Score inbound sales lead.",
+        "strict": true,
+        "parameters": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "score": {
+              "type": "number",
+              "description": "Continuous score"
+            }
+          },
+          "required": [
+            "score"
+          ]
+        }
+      }
+    }
+  ]
+}

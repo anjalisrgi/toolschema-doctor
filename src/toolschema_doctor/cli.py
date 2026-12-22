@@ -96,7 +96,8 @@ def _export_normalized_bundle(normalized: list[dict[str, Any]], target: str) -> 
 def _format_diff_text(report: SchemaDiffReport) -> str:
     sign = "+" if report.token_delta > 0 else ""
     lines = [
-        f"toolschema-doctor diff: {report.baseline_count} -> {report.candidate_count} tool(s) "
+        f"toolschema-doctor diff ({report.direction}): "
+        f"{report.baseline_count} -> {report.candidate_count} tool(s) "
         f"(tokens: {report.baseline_tokens} -> {report.candidate_tokens}, "
         f"{sign}{report.token_delta})",
     ]
@@ -172,6 +173,12 @@ def main(argv: list[str] | None = None) -> int:
         "--targets",
         default=",".join(ALL_TARGETS),
         help="Comma-separated targets for compatibility drift checks.",
+    )
+    p_diff.add_argument(
+        "--direction",
+        choices=("input", "output"),
+        default="input",
+        help="Contract direction: 'input' (caller-to-tool) or 'output' (tool-to-consumer).",
     )
     p_diff.add_argument("--strict", action="store_true", help="Treat warnings as failures.")
     p_diff.add_argument(
@@ -250,7 +257,12 @@ def main(argv: list[str] | None = None) -> int:
         if base_diags or cand_diags:
             return 2
 
-        diff_report = diff_tools(base_tools, cand_tools, targets=targets)
+        diff_report = diff_tools(
+            base_tools,
+            cand_tools,
+            targets=targets,
+            direction=args.direction,
+        )
         if args.format == "json":
             print(json.dumps(diff_report.to_dict(), indent=2))
         elif args.format == "github":

@@ -1,0 +1,30 @@
+{
+  "jsonrpc": "2.0",
+  "result": {
+    "tools": [
+      {
+        "name": "query_graph",
+        "description": "Query knowledge graph nodes.",
+        "inputSchema": {
+          "$defs": {
+            "Filter": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string",
+                  "description": "Label"
+                }
+              }
+            }
+          },
+          "type": "object",
+          "properties": {
+            "filter": {
+              "$ref": "#/$defs/Filter"
+            }
+          }
+        }
+      }
+    ]
+  }
+}

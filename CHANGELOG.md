@@ -4,6 +4,18 @@ All notable changes to `toolschema-doctor` are documented in this file.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+### Added
+- **Contract direction support (`--direction input|output`)**: `diff_schemas`, `diff_tools`, `SchemaDiffReport`, and CLI `toolschema-doctor diff` now distinguish contravariant input contracts from covariant output contracts (e.g., `integer` -> `number` is compatible for inputs and breaking for outputs).
+- **Structured `anyOf` branch diffing & explicit uncertainty counts**: detects removed/added structured `anyOf` branches (`TSD104`) and tracks `inconclusive_count` (`TSD110`) in `SchemaDiffReport`.
+- **Versioned accuracy & performance benchmark corpus (`benchmarks/corpus/`)**: 22 labeled real-world schema pairs across OpenAI, Claude, Gemini, and MCP with `benchmarks/run_accuracy.py` and `benchmarks/run_performance.py`.
+- Expanded regression suite (`38` tests) covering input/output directions, enum additions, nested array item narrowing, mutually recursive `$defs`, unresolved `$ref`, `anyOf` branch removal, `oneOf`/`allOf`/`not` uncertainty, and nearest-rank `p95`.
+
+### Fixed
+- Fixed nearest-rank `p95` percentile index calculation in `benchmarks/benchmark_suite.py` (`math.ceil(0.95 * n) - 1`).
+- Updated GitHub Actions workflows and `action.yml` to `actions/checkout@v7` and `actions/setup-python@v7`.
+
 ## [0.2.0] - 2026-12-21
 
 ### Added

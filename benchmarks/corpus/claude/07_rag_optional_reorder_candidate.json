@@ -1,0 +1,24 @@
+{
+  "name": "retrieve_chunks",
+  "description": "Retrieve context chunks from knowledge base.",
+  "input_schema": {
+    "type": "object",
+    "properties": {
+      "limit": {
+        "type": "integer",
+        "description": "Max chunks"
+      },
+      "query": {
+        "type": "string",
+        "description": "Query"
+      },
+      "filter": {
+        "type": "string",
+        "description": "Optional tag"
+      }
+    },
+    "required": [
+      "query"
+    ]
+  }
+}

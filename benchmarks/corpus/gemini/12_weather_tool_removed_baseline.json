@@ -1,0 +1,36 @@
+{
+  "functionDeclarations": [
+    {
+      "name": "get_forecast",
+      "description": "Get weather forecast.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "city": {
+            "type": "string",
+            "description": "City"
+          }
+        },
+        "required": [
+          "city"
+        ]
+      }
+    },
+    {
+      "name": "get_alerts",
+      "description": "Get active weather alerts.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "region": {
+            "type": "string",
+            "description": "Region"
+          }
+        },
+        "required": [
+          "region"
+        ]
+      }
+    }
+  ]
+}
