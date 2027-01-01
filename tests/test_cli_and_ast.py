@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import re
 from pathlib import Path
@@ -146,8 +147,6 @@ def test_cli_unicode_and_whitespace_paths(tmp_path: Path, capsys) -> None:
 
 
 def test_cli_reads_schema_from_stdin(monkeypatch, capsys) -> None:
-    import io
-
     payload = json.dumps(
         {
             "tools": [
@@ -167,6 +166,35 @@ def test_cli_reads_schema_from_stdin(monkeypatch, capsys) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO(payload))
     assert main(["check", "-", "--targets", "openai-strict", "--strict"]) == 0
     _ = capsys.readouterr()
+
+
+@pytest.mark.parametrize("payload", ["{", ""])
+def test_check_rejects_invalid_stdin(monkeypatch, capsys, payload: str) -> None:
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+    assert main(["check", "-"]) == 1
+    assert "TSD001" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("stdin_first", [True, False])
+def test_diff_accepts_stdin_on_either_side(tmp_path: Path, monkeypatch, stdin_first: bool) -> None:
+    payload = json.dumps({
+        "name": "list_cities",
+        "description": "List available cities in the directory.",
+        "inputSchema": {"type": "object", "properties": {}},
+    })
+    schema = tmp_path / "tools.json"
+    schema.write_text(payload, encoding="utf-8")
+    monkeypatch.setattr("sys.stdin", io.StringIO(payload))
+    paths = ["-", str(schema)] if stdin_first else [str(schema), "-"]
+    assert main(["diff", *paths]) == 0
+
+
+def test_diff_rejects_two_stdin_inputs_before_reading(monkeypatch, capsys) -> None:
+    stream = io.StringIO('{"tools": []}')
+    monkeypatch.setattr("sys.stdin", stream)
+    assert main(["diff", "-", "-"]) == 2
+    assert "only one side of diff" in capsys.readouterr().err
+    assert stream.tell() == 0
 
 
 def test_source_file_preserves_windows_drive_letter() -> None:

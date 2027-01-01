@@ -458,6 +458,10 @@ def main(argv: list[str] | None = None) -> int:
         return 1 if report.total_tokens > args.max_tokens else 0
 
     if args.command == "diff":
+        if args.baseline == args.candidate == "-":
+            print("error: only one side of diff can read from stdin (-)", file=sys.stderr)
+            return 2
+
         try:
             targets = _parse_targets(args.targets)
         except ValueError as exc:
