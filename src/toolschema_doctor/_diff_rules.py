@@ -24,6 +24,46 @@ _STRUCTURED_VARIANT_KEYS = (
 )
 
 
+# These assertions apply only to their respective instance types, never null.
+_TYPE_SPECIFIC_KEYS = frozenset({
+    "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf",
+    "minLength", "maxLength", "pattern",
+    "items", "minItems", "maxItems", "uniqueItems",
+    "properties", "required", "additionalProperties", "dependentRequired",
+})
+_NON_NULL_TYPES = frozenset({"string", "integer", "number", "boolean", "object", "array"})
+
+
+def _normalize_nullable_anyof(node: dict[str, Any]) -> dict[str, Any]:
+    """Flatten a two-branch nullable union only when doing so preserves its assertions.
+
+    Type-specific assertions do not apply to null, unlike enum/const or arbitrary
+    compositions. Leave those forms and unions with sibling assertions untouched.
+    """
+    variants = node.get("anyOf")
+    if (
+        not isinstance(variants, list)
+        or len(variants) != 2
+        or set(node) - {"anyOf"} - _NON_CONTRACT_KEYS
+    ):
+        return node
+    if not all(isinstance(variant, dict) for variant in variants):
+        return node
+    for null_branch, value_branch in (variants, variants[::-1]):
+        if null_branch.get("type") != "null" or (
+            set(null_branch) - {"type"} - _NON_CONTRACT_KEYS
+        ):
+            continue
+        value_type = value_branch.get("type")
+        if (
+            isinstance(value_type, str)
+            and value_type in _NON_NULL_TYPES
+            and not (set(value_branch) - {"type"} - _TYPE_SPECIFIC_KEYS - _NON_CONTRACT_KEYS)
+        ):
+            return {**value_branch, "type": [value_type, "null"]}
+    return node
+
+
 def _infer_json_type(val: Any) -> str:
     if isinstance(val, bool):
         return "boolean"
