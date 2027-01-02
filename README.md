@@ -312,6 +312,9 @@ toolschema-doctor migrate \
   --traces examples/migration-traces.json
 ```
 
+Add `--format markdown` to include the readiness table and replay findings in a pull request.
+The default text output looks like this:
+
 ```text
 Tool                         Schema Status  Historical Compat  Tokens
 --------------------------------------------------------------------------
