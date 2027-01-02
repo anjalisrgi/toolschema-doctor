@@ -78,6 +78,11 @@ def _resolve_json_pointer(root: dict[str, Any], ref: str) -> Any | None:
         key = token.replace("~1", "/").replace("~0", "~")
         if isinstance(curr, dict) and key in curr:
             curr = curr[key]
+        elif isinstance(curr, list) and re.fullmatch(r"0|[1-9][0-9]*", key):
+            # Longer tokens cannot be in bounds; avoid converting arbitrarily large integers.
+            if len(key) > len(str(len(curr))) or (index := int(key)) >= len(curr):
+                return None
+            curr = curr[index]
         else:
             return None
     return curr
