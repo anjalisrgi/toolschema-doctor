@@ -6,6 +6,7 @@ import argparse
 import json
 import platform
 import sys
+from functools import partial
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +18,7 @@ from benchmark_suite import _measure, build_synthetic_tools  # noqa: E402
 from toolschema_doctor import (  # noqa: E402
     ALL_TARGETS,
     audit_tools,
+    diff_schemas,
     diff_tools,
     load_tools_from_data,
     load_tools_from_paths,
@@ -37,8 +39,46 @@ def _load_corpus_pairs(corpus_dir: Path = CORPUS_DIR) -> list[tuple[str, list, l
     return pairs
 
 
+def _schema_diff_pairs() -> dict[str, tuple[dict, dict]]:
+    """Build input-schema pairs outside the measured region; only the leaf type differs."""
+
+    def chain(depth: int, leaf_type: str) -> dict:
+        node = {"type": leaf_type}
+        for _ in range(depth):
+            node = {"type": "object", "properties": {"child": node}}
+        return node
+
+    def recursive_node(leaf_type: str) -> dict:
+        ref = "#/$defs/Node"
+        return {
+            "$ref": ref,
+            "$defs": {
+                "Node": {
+                    "type": "object",
+                    "properties": {"next": {"$ref": ref}, "value": {"type": leaf_type}},
+                }
+            },
+        }
+
+    pairs = {f"depth_{d}": (chain(d, "string"), chain(d, "integer")) for d in (32, 64)}
+    pairs["recursive_ref"] = (recursive_node("string"), recursive_node("integer"))
+    return pairs
+
+
+def _measure_schema_diffs() -> dict:
+    results = {}
+    for name, (old, new) in _schema_diff_pairs().items():
+        median, p95, peak = _measure(partial(diff_schemas, old, new))
+        results[name] = {
+            "median_ms": round(median, 2),
+            "p95_ms": round(p95, 2),
+            "peak_kib": round(peak, 1),
+        }
+    return results
+
+
 def run_benchmarks() -> dict:
-    """Measure synthetic 100-schema and multi-provider corpus workload latency and memory."""
+    """Measure synthetic toolsets, corpus workloads, and deep/recursive schema diffs."""
     baseline_raw, _ = load_tools_from_data({"tools": build_synthetic_tools(100)}, source="v1.json")
     candidate_raw, _ = load_tools_from_data(
         {"tools": build_synthetic_tools(100, mutate=True)}, source="v2.json"
@@ -92,6 +132,7 @@ def run_benchmarks() -> dict:
                 "peak_kib": round(diff_mem, 1),
             },
         },
+        "schema_diff": _measure_schema_diffs(),
         "corpus": {
             "case_pairs": len(corpus_pairs),
             "baseline_tools": len(corpus_all_tools),
@@ -140,6 +181,11 @@ def main(argv: list[str] | None = None) -> int:
         f"p95={corp['diff_all_corpus_pairs']['p95_ms']:.2f} ms | "
         f"peak={corp['diff_all_corpus_pairs']['peak_kib']:.1f} KiB"
     )
+    for label, entry in report["schema_diff"].items():
+        print(
+            f"schema_diff.{label}: median={entry['median_ms']:.2f} ms | "
+            f"p95={entry['p95_ms']:.2f} ms | peak={entry['peak_kib']:.1f} KiB"
+        )
     return 0
 
 
