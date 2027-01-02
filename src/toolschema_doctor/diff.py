@@ -16,6 +16,7 @@ from toolschema_doctor._diff_rules import (
     _check_enum_changes,
     _check_structured_anyof,
     _extract_type_info,
+    _normalize_nullable_anyof,
     _types_compatible,
 )
 from toolschema_doctor.budget import compute_tool_budget
@@ -130,6 +131,9 @@ def _diff_node(
             )
         )
         return
+
+    old = _normalize_nullable_anyof(old)
+    new = _normalize_nullable_anyof(new)
 
     old_types, old_unknown = _extract_type_info(old)
     new_types, new_unknown = _extract_type_info(new)

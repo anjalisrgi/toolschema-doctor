@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from toolschema_doctor import diff_schemas, diff_tools, load_tools_from_data
+from toolschema_doctor._diff_rules import _normalize_nullable_anyof
 from toolschema_doctor.cli import main
 from toolschema_doctor.diff import _types_compatible
 
@@ -820,3 +821,44 @@ def test_output_added_property_breaks_strict_additional_properties_false() -> No
         c.code == "TSD105" and c.severity == "breaking" and c.json_path == "$.properties.trace_id"
         for c in changes
     )
+
+
+@pytest.mark.parametrize(
+    "node",
+    [
+        {"anyOf": [{"type": "string", "enum": ["ok"]}, {"type": "null"}]},
+        {"anyOf": [{"type": "string", "const": "ok"}, {"type": "null"}]},
+        {"anyOf": [{"type": "string"}, {"type": "null"}], "enum": ["ok"]},
+        {"anyOf": [{"$ref": "#/$defs/Value"}, {"type": "null"}]},
+        {"anyOf": [{"type": "string"}, {"type": "null"}, {"type": "integer"}]},
+    ],
+)
+def test_nullable_normalization_leaves_other_compositions_untouched(node) -> None:
+    assert _normalize_nullable_anyof(node) is node
+
+
+@pytest.mark.parametrize("direction", ["input", "output"])
+@pytest.mark.parametrize("old_nullable,new_nullable", [(True, True), (False, True), (True, False)])
+def test_nullable_diff_cli_exit_codes(tmp_path, capsys, direction, old_nullable, new_nullable):
+    value = {
+        "type": "object",
+        "properties": {"label": {"type": "string"}},
+        "required": ["label"],
+    }
+    old_value = {**value, "type": ["object", "null"]} if old_nullable else value
+    new_value = {"anyOf": [{"type": "null"}, value]} if new_nullable else value
+    paths = [tmp_path / "old.json", tmp_path / "new.json"]
+    for path, field in zip(paths, [old_value, new_value], strict=True):
+        path.write_text(json.dumps({
+            "name": "example",
+            "inputSchema": {"type": "object", "properties": {"result": field}},
+        }), encoding="utf-8")
+    breaking = old_nullable and not new_nullable if direction == "input" else (
+        new_nullable and not old_nullable
+    )
+    code = main(["diff", *map(str, paths), "--targets", "", "--direction", direction,
+                 "--format", "json", "--on-inconclusive", "fail"])
+    payload = json.loads(capsys.readouterr().out)
+    assert code == int(breaking)
+    assert payload["summary"]["breaking"] == int(breaking)
+    assert payload["summary"]["inconclusive"] == 0

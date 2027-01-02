@@ -7,6 +7,7 @@ import random
 from pathlib import Path
 from typing import Any
 
+import pytest
 from jsonschema import Draft202012Validator
 
 from toolschema_doctor import diff_schemas, load_tools_from_paths
@@ -333,3 +334,64 @@ def test_randomized_bidirectional_oracle_differential() -> None:
     assert compatible_output_checked >= 40
     assert breaking_input_witnessed >= 80
     assert breaking_output_witnessed >= 80
+
+
+@pytest.mark.parametrize("shape", ["string", "object", "array"])
+@pytest.mark.parametrize("old_nullable,new_nullable", [(True, True), (False, True), (True, False)])
+@pytest.mark.parametrize("reverse_encoding", [False, True])
+@pytest.mark.parametrize("direction", ["input", "output"])
+def test_nullable_contract_encodings_match_reference_oracle(
+    shape, old_nullable, new_nullable, reverse_encoding, direction
+):
+    value_schema = {
+        "string": {"type": "string", "minLength": 2},
+        "object": {
+            "type": "object",
+            "properties": {"value": {"type": "string"}},
+            "required": ["value"],
+            "additionalProperties": False,
+        },
+        "array": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+    }[shape]
+    array_encoding = {**value_schema, "type": [shape, "null"]}
+    union_encoding = {"anyOf": [value_schema, {"type": "null"}]}
+    encodings = (array_encoding, union_encoding)
+    if reverse_encoding:
+        encodings = encodings[::-1]
+    old_leaf = encodings[0] if old_nullable else value_schema
+    new_leaf = encodings[1] if new_nullable else value_schema
+
+    def contract(leaf):
+        return {
+            "type": "object",
+            "properties": {"result": leaf},
+            "required": ["result"],
+            "additionalProperties": False,
+        }
+
+    old, new = contract(old_leaf), contract(new_leaf)
+    samples = [None, "", "ok", 1, {}, {"value": "ok"}, [], ["ok"], [1]]
+    accepted, rejected = (old, new) if direction == "input" else (new, old)
+    breaking = any(
+        _is_valid_draft202012(accepted, {"result": value})
+        and not _is_valid_draft202012(rejected, {"result": value})
+        for value in samples
+    )
+    changes = diff_schemas(old, new, direction=direction)
+    assert any(change.severity == "breaking" for change in changes) == breaking
+    if breaking:
+        assert any(
+            change.code == "TSD104" and change.json_path == "$.properties.result.type"
+            for change in changes
+        )
+    else:
+        assert not changes
+
+
+def test_nullable_union_preserves_non_null_constraints() -> None:
+    old = {"anyOf": [{"type": "string", "minLength": 2}, {"type": "null"}]}
+    new = {"type": ["null", "string"], "minLength": 3}
+    assert _is_valid_draft202012(old, None) and _is_valid_draft202012(new, None)
+    assert _is_valid_draft202012(old, "ab") and not _is_valid_draft202012(new, "ab")
+    assert any(change.severity == "breaking" for change in diff_schemas(old, new))
+    assert not diff_schemas(old, new, direction="output")
