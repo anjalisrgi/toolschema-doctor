@@ -9,6 +9,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 from toolschema_doctor._diff_rules import _json_equal
+from toolschema_doctor._markdown import _markdown_cell
 from toolschema_doctor.budget import estimate_tokens
 from toolschema_doctor.checker import audit_tool
 from toolschema_doctor.models import ProviderTarget, ToolSpec
@@ -331,6 +332,38 @@ def format_migration_text(report: MigrationReport) -> str:
             lines.append(f"  [TRACE] {t.tool_name}: {fail}")
         for err in t.target_errors:
             lines.append(f"  [MIGRATION] {t.tool_name}: {err}")
+    return "\n".join(lines)
+
+
+def format_migration_markdown(report: MigrationReport) -> str:
+    """Render migration readiness and replay findings for a pull request."""
+    source = _markdown_cell(report.source_provider)
+    target = _markdown_cell(report.target_provider)
+    lines = [
+        f"## toolschema-doctor migrate ({source} -> {target})",
+        "",
+        f"**Compatible:** {report.compatible_count} | **Review:** {report.review_count} | "
+        f"**Breaking:** {report.breaking_count} | **Token delta:** {report.total_token_delta:+d}",
+        "",
+        "| Tool | Schema status | Historical compatibility | Tokens | Findings |",
+        "| --- | --- | --- | ---: | --- |",
+    ]
+    for tool in report.tools:
+        findings = [
+            f"{label}: {_markdown_cell(message)}"
+            for label, messages in (
+                ("Trace", tool.sample_call_failures),
+                ("Error", tool.target_errors),
+                ("Warning", tool.target_warnings),
+            )
+            for message in messages
+        ]
+        tokens = f"{tool.from_tokens} -> {tool.to_tokens} ({tool.token_delta:+d})"
+        notes = "<br>".join(findings) or "-"
+        lines.append(
+            f"| {_markdown_cell(tool.tool_name)} | {_markdown_cell(tool.status)} | "
+            f"{tool.historical_summary} | {tokens} | {notes} |"
+        )
     return "\n".join(lines)
 
 
