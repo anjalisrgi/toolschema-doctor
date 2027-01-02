@@ -334,24 +334,24 @@ def load_tools_from_python(path: Path) -> list[ToolSpec]:
         if _TOOL_DECORATORS.isdisjoint(_decorator_names(node)):
             continue
 
-        args = node.args.posonlyargs + node.args.args
-        defaults_offset = len(args) - len(node.args.defaults)
+        positional = node.args.posonlyargs + node.args.args
+        # Positional defaults are right-aligned. Keyword-only defaults already
+        # have a None placeholder for each parameter without a default.
+        defaults: list[ast.expr | None] = [None] * (len(positional) - len(node.args.defaults))
+        defaults.extend(node.args.defaults)
+        defaults.extend(node.args.kw_defaults)
         required: list[str] = []
         properties: dict[str, Any] = {}
 
-        for idx, arg in enumerate(args):
+        for arg, default_node in zip(positional + node.args.kwonlyargs, defaults, strict=True):
             if arg.arg in ("self", "cls", "ctx", "context"):
                 continue
             prop_schema, is_nullable = _ast_type_to_schema(arg.annotation)
-            has_default = idx >= defaults_offset
-            if has_default:
-                default_node = node.args.defaults[idx - defaults_offset]
-                if isinstance(default_node, ast.Constant) and default_node.value is not None:
-                    prop_schema = dict(prop_schema)
-                    prop_schema["default"] = default_node.value
-            else:
-                if not is_nullable:
-                    required.append(arg.arg)
+            if isinstance(default_node, ast.Constant) and default_node.value is not None:
+                prop_schema = dict(prop_schema)
+                prop_schema["default"] = default_node.value
+            elif default_node is None and not is_nullable:
+                required.append(arg.arg)
             properties[arg.arg] = prop_schema or {"type": "string"}
 
         doc = (ast.get_docstring(node) or "").strip()
