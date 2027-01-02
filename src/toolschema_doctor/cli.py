@@ -141,6 +141,14 @@ def _format_diff_text(report: SchemaDiffReport) -> str:
                 f"(witness={witness_json}, baseline_valid={exp['baseline_valid']}, "
                 f"candidate_valid={exp['candidate_valid']})"
             )
+    if report.explain_summary is not None:
+        es = report.explain_summary
+        lines.append(
+            f"Explanation budget: {es['total_seconds_budget']}s | "
+            f"examined={es['examined_count']}/{es['total_findings']} | "
+            f"incomplete={es['incomplete_count']} "
+            f"(timed_out={es['timed_out_count']}, skipped_deadline={es['skipped_deadline_count']})"
+        )
     lines.append("")
     lines.append(
         f"Summary: {report.breaking_count} breaking, {report.warning_count} warning(s)."
@@ -224,6 +232,16 @@ def _format_diff_markdown(report: SchemaDiffReport) -> str:
                 str(exp["reason"]),
             )
             lines.append("| " + " | ".join(_markdown_cell(c) for c in w_cells) + " |")
+    if report.explain_summary is not None:
+        es = report.explain_summary
+        lines.extend([
+            "",
+            f"**Explanation budget:** {es['total_seconds_budget']}s · "
+            f"examined `{es['examined_count']}/{es['total_findings']}` · "
+            f"incomplete `{es['incomplete_count']}` "
+            f"(timed_out `{es['timed_out_count']}`, "
+            f"skipped_deadline `{es['skipped_deadline_count']}`).",
+        ])
     return "\n".join(lines)
 
 
@@ -234,6 +252,15 @@ def _format_diff_github(report: SchemaDiffReport) -> str:
             continue
         level = "error" if ch.severity == "breaking" else "warning"
         lines.append(f"::{level}::{ch.code} [{ch.tool_name}] ({ch.json_path}): {ch.message}")
+    if report.explain_summary is not None:
+        es = report.explain_summary
+        lvl = "warning" if es["incomplete_count"] else "notice"
+        lines.append(
+            f"::{lvl}::explain-budget ({es['total_seconds_budget']}s): "
+            f"examined={es['examined_count']}/{es['total_findings']}, "
+            f"incomplete={es['incomplete_count']} "
+            f"(timed_out={es['timed_out_count']}, skipped_deadline={es['skipped_deadline_count']})"
+        )
     return "\n".join(lines) if lines else "toolschema-doctor diff: no contract regressions."
 
 
@@ -270,7 +297,10 @@ def _format_diff_sarif(report: SchemaDiffReport, sources: dict[str, str]) -> dic
         for ch in report.changes
     ]
     document = _sarif_document(rules, results)
-    document["runs"][0]["properties"] = {"direction": report.direction}
+    run_props: dict[str, Any] = {"direction": report.direction}
+    if report.explain_summary is not None:
+        run_props["explainSummary"] = report.explain_summary
+    document["runs"][0]["properties"] = run_props
     return document
 
 
@@ -370,6 +400,16 @@ def main(argv: list[str] | None = None) -> int:
         type=float,
         default=0.5,
         help="Per-finding timeout in seconds during witness search.",
+    )
+    p_diff.add_argument(
+        "--explain-total-seconds",
+        type=float,
+        default=None,
+        help=(
+            "Optional total cooperative deadline in seconds across all findings in one "
+            "diff comparison (0 disables example search without dropping findings; "
+            "cannot interrupt a single blocking validator call already in progress)."
+        ),
     )
 
     p_mig = sub.add_parser(
@@ -499,6 +539,15 @@ def main(argv: list[str] | None = None) -> int:
         if base_diags or cand_diags:
             return 2
 
+        if args.explain_total_seconds is not None:
+            from toolschema_doctor.witness import validate_explain_total_seconds
+
+            try:
+                validate_explain_total_seconds(args.explain_total_seconds)
+            except ValueError as exc:
+                print(f"error: {exc}", file=sys.stderr)
+                return 2
+
         diff_report = diff_tools(
             base_tools,
             cand_tools,
@@ -509,6 +558,7 @@ def main(argv: list[str] | None = None) -> int:
             seed=args.seed,
             witness_budget=args.witness_budget,
             witness_timeout=args.witness_timeout,
+            explain_total_seconds=args.explain_total_seconds,
         )
         if args.format == "json":
             print(json.dumps(diff_report.to_dict(), indent=2))

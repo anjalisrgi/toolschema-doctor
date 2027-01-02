@@ -21,9 +21,11 @@ from toolschema_doctor.migrate import (
 from toolschema_doctor.models import ALL_TARGETS, AuditReport, Diagnostic, ToolBudget, ToolSpec
 from toolschema_doctor.normalizer import normalize_schema, normalize_tool
 from toolschema_doctor.witness import (
+    ExplainBatchResult,
     WitnessReport,
     detect_conflicting_constraints,
     explain_schema_diff,
+    explain_schema_diff_batch,
     find_counterexample,
     generate_witness_for_change,
     validate_schema_instance,
@@ -34,6 +36,7 @@ __all__ = [
     "AuditReport",
     "Diagnostic",
     "DiffDirection",
+    "ExplainBatchResult",
     "MigrationReport",
     "OnInconclusivePolicy",
     "SchemaChange",
@@ -51,6 +54,7 @@ __all__ = [
     "diff_tools",
     "estimate_tokens",
     "explain_schema_diff",
+    "explain_schema_diff_batch",
     "find_counterexample",
     "generate_witness_for_change",
     "load_tools_from_data",

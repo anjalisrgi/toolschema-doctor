@@ -4,6 +4,13 @@ All notable changes to `toolschema-doctor` are documented in this file.
 
 ## [Unreleased]
 
+### Added
+- **Opt-in total explanation budget (`--explain-total-seconds`)**: bounds witness search across all findings in a single `diff` comparison using one cooperative monotonic deadline (`explain_schema_diff_batch()`, `ExplainBatchResult`), preserving all structural findings and legacy output when omitted.
+- Distinguish `confirmed`, `completed_no_witness`, `timed_out`, `skipped_deadline`, `budget_exhausted`, and `not_applicable` via opt-in `explain_summary` / `search_status` fields across text, JSON, Markdown, GitHub annotations, and SARIF output.
+- Added runnable fixtures (`examples/explain-budget/`), design note (`docs/design-note-explain-budget.md`), and benchmark script (`benchmarks/run_explain_budget.py`).
+- **CI**: add explicit `permissions: contents: read` to `.github/workflows/ci.yml` and include `benchmarks` in `ruff check src tests benchmarks`.
+- **Packaging**: migrate `pyproject.toml` to PEP 639 (`setuptools>=77.0.0`, `license = "MIT"`, `license-files = ["LICENSE"]`, remove deprecated license classifier).
+
 ## [0.6.0] - 2027-01-02
 
 ### Added
