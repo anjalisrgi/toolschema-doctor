@@ -48,6 +48,10 @@ def _audit_param(schema: dict[str, Any], targets: tuple[str, ...] = ("mcp",)):
             "exclusiveMinimum",
         ),
         ({"type": "array", "minItems": 4, "maxItems": 2, "description": "a"}, "minItems"),
+        (
+            {"type": "object", "minProperties": 5, "maxProperties": 2, "description": "o"},
+            "minProperties (5) > maxProperties (2)",
+        ),
     ],
 )
 def test_contradictory_bounds_emit_tsd013(
@@ -70,6 +74,12 @@ def test_contradictory_bounds_emit_tsd013(
         {"type": "string", "minLength": 5, "maxLength": 5, "description": "equal lengths"},
         {"type": "integer", "minimum": 5, "maximum": 5, "description": "equal inclusive"},
         {"type": "array", "minItems": 2, "maxItems": 2, "description": "equal items"},
+        {"type": "object", "minProperties": 2, "maxProperties": 2, "description": "o"},
+        {"type": "object", "minProperties": 1, "maxProperties": 2, "description": "o"},
+        {"type": "object", "minProperties": True, "maxProperties": 0, "description": "o"},
+        {"type": "object", "minProperties": 2, "maxProperties": False, "description": "o"},
+        {"type": "object", "minProperties": "5", "maxProperties": 2, "description": "o"},
+        {"type": "object", "minProperties": 5, "maxProperties": "2", "description": "o"},
         {"type": "number", "exclusiveMinimum": 5, "maximum": 6, "description": "valid range"},
         {"type": "number", "minimum": True, "maximum": False, "description": "booleans ignored"},
         {"type": "string", "minLength": True, "maxLength": False, "description": "bool length"},
