@@ -37,23 +37,22 @@ def measure_schema_stats(node: Any, depth: int = 0) -> tuple[int, int]:
             if child_depth > max_depth:
                 max_depth = child_depth
 
-    items = node.get("items")
-    if isinstance(items, dict):
-        child_props, child_depth = measure_schema_stats(items, depth + 1)
-        prop_count += child_props
-        if child_depth > max_depth:
-            max_depth = child_depth
-    elif isinstance(items, list):
-        for elem in items:
-            child_props, child_depth = measure_schema_stats(elem, depth + 1)
+    for key in ("items", "additionalProperties"):
+        child = node.get(key)
+        if isinstance(child, dict):
+            child_props, child_depth = measure_schema_stats(child, depth + 1)
             prop_count += child_props
             if child_depth > max_depth:
                 max_depth = child_depth
 
-    for key in ("anyOf", "oneOf", "allOf"):
+    # Older drafts use an items array for tuples. In 2020-12, prefixItems
+    # describes the tuple and items can still describe its trailing elements.
+    for key in ("items", "prefixItems", "anyOf", "oneOf", "allOf"):
         variants = node.get(key)
         if isinstance(variants, list):
             for variant in variants:
+                if key == "prefixItems" and not isinstance(variant, dict):
+                    continue
                 child_props, child_depth = measure_schema_stats(variant, depth + 1)
                 prop_count += child_props
                 if child_depth > max_depth:
