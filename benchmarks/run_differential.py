@@ -202,6 +202,7 @@ def run_differential_benchmark(
     *,
     witness_budget: int = 256,
     witness_timeout: float = 0.25,
+    unproven_out: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Compare diff_schemas against Draft202012Validator across random nested contracts."""
     from jsonschema import Draft202012Validator
@@ -300,18 +301,19 @@ def run_differential_benchmark(
                         bucket["breaking_witnessed_by_synthesizer"] += 1
                     else:
                         bucket["breaking_unproven"] += 1
+                        entry = {
+                            "pair_index": idx,
+                            "direction": direction,
+                            "codes": sorted(
+                                {c.code for c in changes if c.severity == "breaking"}
+                            ),
+                            "old_schema": old_s,
+                            "new_schema": new_s,
+                        }
                         if len(unproven_examples) < 5:
-                            unproven_examples.append(
-                                {
-                                    "pair_index": idx,
-                                    "direction": direction,
-                                    "codes": sorted(
-                                        {c.code for c in changes if c.severity == "breaking"}
-                                    ),
-                                    "old_schema": old_s,
-                                    "new_schema": new_s,
-                                }
-                            )
+                            unproven_examples.append(entry)
+                        if unproven_out is not None:
+                            unproven_out.append(entry)
             elif has_inconclusive:
                 bucket["inconclusive_classified"] += 1
             else:
@@ -407,14 +409,27 @@ def main(argv: list[str] | None = None) -> int:
         "--timeout", type=float, default=0.25, help="Witness search timeout in seconds per pair"
     )
     parser.add_argument("--write", action="store_true", help="Write differential_report.json")
+    parser.add_argument(
+        "--save-unproven",
+        type=Path,
+        default=None,
+        help="Write all unproven breaking cases as deterministic JSON to this path",
+    )
     args = parser.parse_args(argv)
 
+    all_unproven: list[dict[str, Any]] | None = [] if args.save_unproven is not None else None
     report = run_differential_benchmark(
         pairs=args.pairs,
         seed=args.seed,
         witness_budget=args.budget,
         witness_timeout=args.timeout,
+        unproven_out=all_unproven,
     )
+    if args.save_unproven is not None:
+        args.save_unproven.parent.mkdir(parents=True, exist_ok=True)
+        args.save_unproven.write_text(
+            json.dumps(all_unproven, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
     if args.write:
         RESULTS_DIR.mkdir(parents=True, exist_ok=True)
         out = RESULTS_DIR / "differential_report.json"
