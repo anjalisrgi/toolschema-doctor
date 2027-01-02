@@ -11,7 +11,7 @@ import pytest
 
 from toolschema_doctor import __version__
 from toolschema_doctor.cli import _format_github, _source_file, main
-from toolschema_doctor.loader import load_tools_from_python
+from toolschema_doctor.loader import load_tools_from_paths, load_tools_from_python
 from toolschema_doctor.models import AuditReport, Diagnostic
 
 
@@ -173,6 +173,39 @@ def test_check_rejects_invalid_stdin(monkeypatch, capsys, payload: str) -> None:
     monkeypatch.setattr("sys.stdin", io.StringIO(payload))
     assert main(["check", "-"]) == 1
     assert "TSD001" in capsys.readouterr().out
+
+
+def test_check_rejects_repeated_stdin_before_reading(monkeypatch, capsys) -> None:
+    stream = io.StringIO('{"tools": []}')
+    monkeypatch.setattr("sys.stdin", stream)
+    assert main(["check", "-", "-", "--targets", "mcp"]) == 1
+    output = capsys.readouterr().out
+    assert "TSD001" in output
+    assert "stdin (-) can only be specified once" in output
+    assert stream.tell() == 0
+
+
+def test_loader_rejects_nonadjacent_stdin_paths(tmp_path: Path, monkeypatch) -> None:
+    stream = io.StringIO('{"name": "ping", "inputSchema": {"type": "object"}}')
+    monkeypatch.setattr("sys.stdin", stream)
+    tools, diags = load_tools_from_paths([Path("-"), tmp_path / "missing.json", Path("-")])
+
+    assert tools == []
+    assert [(d.code, d.source) for d in diags] == [("TSD001", "<stdin>")]
+    assert stream.tell() == 0
+
+
+@pytest.mark.parametrize("stdin_first", [True, False])
+def test_loader_accepts_stdin_with_file(tmp_path: Path, monkeypatch, stdin_first: bool) -> None:
+    schema = tmp_path / "tools.json"
+    schema.write_text('{"name": "ping", "inputSchema": {"type": "object"}}', encoding="utf-8")
+    stream = io.StringIO('{"name": "pong", "inputSchema": {"type": "object"}}')
+    monkeypatch.setattr("sys.stdin", stream)
+    paths = [Path("-"), schema] if stdin_first else [schema, Path("-")]
+
+    tools, diags = load_tools_from_paths(paths)
+    assert not diags
+    assert sorted(tool.name for tool in tools) == ["ping", "pong"]
 
 
 @pytest.mark.parametrize("stdin_first", [True, False])
