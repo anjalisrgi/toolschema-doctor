@@ -392,6 +392,21 @@ def load_tools_from_paths(paths: list[Path]) -> tuple[list[ToolSpec], list[Diagn
     tools: list[ToolSpec] = []
     diags: list[Diagnostic] = []
 
+    # Reject repeated markers before the first read can block or consume the stream.
+    file_paths = [p for p in paths if str(p) != "-"]
+    if len(paths) - len(file_paths) > 1:
+        return [], [
+            Diagnostic(
+                code="TSD001",
+                severity="error",
+                target="general",
+                tool_name="stdin",
+                json_path="$",
+                message="stdin (-) can only be specified once",
+                source="<stdin>",
+            )
+        ]
+
     for path in paths:
         if str(path) == "-":
             try:
@@ -426,7 +441,6 @@ def load_tools_from_paths(paths: list[Path]) -> tuple[list[ToolSpec], list[Diagn
                 )
             )
 
-    file_paths = [p for p in paths if str(p) != "-"]
     for file_path in _iter_input_files(file_paths):
         if file_path.suffix == ".py":
             try:
