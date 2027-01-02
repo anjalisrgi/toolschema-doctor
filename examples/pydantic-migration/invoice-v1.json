@@ -1,0 +1,36 @@
+{
+  "name": "create_invoice",
+  "description": "Create a customer invoice from an exported Pydantic v2 model.",
+  "inputSchema": {
+    "additionalProperties": false,
+    "properties": {
+      "customer_id": {
+        "description": "External customer identifier.",
+        "title": "Customer Id",
+        "type": "string"
+      },
+      "currency": {
+        "default": "USD",
+        "description": "Three-letter ISO currency code.",
+        "enum": [
+          "USD",
+          "EUR"
+        ],
+        "title": "Currency",
+        "type": "string"
+      },
+      "amount_cents": {
+        "description": "Invoice total in minor units.",
+        "minimum": 1,
+        "title": "Amount Cents",
+        "type": "integer"
+      }
+    },
+    "required": [
+      "customer_id",
+      "amount_cents"
+    ],
+    "title": "CreateInvoiceV1",
+    "type": "object"
+  }
+}
