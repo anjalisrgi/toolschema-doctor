@@ -30,7 +30,7 @@ Shipping the same agent tools across providers or MCP clients fails in subtle, u
 
 - **Input formats:** OpenAI Chat/Responses tools, OpenAI `response_format` JSON Schema, Anthropic `input_schema`, Gemini `functionDeclarations`, MCP `tools/list` (including JSON-RPC envelopes), raw JSON Schema files, and static Python `@tool` AST extraction.
 - **Provider targets:** `openai-strict`, `gemini`, `claude`, `mcp`
-- **CI formats:** Human text (`text`), JSON (`json`), GitHub Actions annotations (`github`), and GitHub Code Scanning SARIF 2.1.0 (`sarif`).
+- **CI formats:** Human text (`text`), JSON (`json`), Markdown (`markdown`), GitHub Actions annotations (`github`), and GitHub Code Scanning SARIF 2.1.0 (`sarif`).
 - **Contract diffing:** `toolschema-doctor diff <baseline> <candidate>` blocks breaking contract changes (`TSD101`–`TSD109`) before agent tool updates ship.
 
 ## Diagnostic Rules
@@ -147,7 +147,7 @@ flowchart LR
     CLI -->|"normalize --target"| NORM["normalizer.py ($ref inliner + provider transforms)"]
     CLI -->|"diff --direction input|output"| DIFF["diff.py (TSD101-TSD110 + exit code 3)"]
     CLI -->|"migrate --from --to"| MIG["migrate.py (migration replay & HTML report)"]
-    CHECK --> REPORT["AuditReport (text / json / github / sarif)"]
+    CHECK --> REPORT["AuditReport (text / json / github / sarif / markdown)"]
     BUDGET --> REPORT
 ```
 
@@ -224,9 +224,10 @@ toolschema-doctor diff - candidate.json < baseline.json
 toolschema-doctor diff baseline.json - < candidate.json
 ```
 
-Target specific providers or emit GitHub SARIF:
+Generate a Markdown summary or a SARIF report for specific providers:
 
 ```bash
+toolschema-doctor check tools/ --format markdown > summary.md
 toolschema-doctor check tools/ --targets openai-strict,gemini --format sarif > results.sarif
 ```
 
