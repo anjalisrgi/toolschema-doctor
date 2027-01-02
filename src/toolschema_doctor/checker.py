@@ -114,10 +114,11 @@ def _check_contradictory_bounds(
     tool: ToolSpec,
     diags: list[Diagnostic],
 ) -> None:
-    """Emit TSD013 when numeric, length, or item-count bounds on one node contradict."""
+    """Emit TSD013 when numeric, length, item-count, or property-count bounds contradict."""
     pairs = (
         ("minLength", "maxLength", False),
         ("minItems", "maxItems", False),
+        ("minProperties", "maxProperties", False),
         ("minimum", "maximum", False),
         ("exclusiveMinimum", "maximum", True),
         ("minimum", "exclusiveMaximum", True),
