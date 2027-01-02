@@ -4,11 +4,30 @@ All notable changes to `toolschema-doctor` are documented in this file.
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
 ### Added
-- Runnable OpenAI-to-Gemini migration example (`examples/migration-openai-tools.json`, `examples/migration-traces.json`) with a README walkthrough and a regression test (#16).
+- **Contradictory bound detection (`TSD013`)**: flags unsatisfiable numeric, string-length, and item-count bounds on the same schema object while excluding booleans and non-numeric values (#48, @gogobi-projects).
+- **Standard input (`-`) support**: read tool contracts from stdin in `loader.py` / `check` / `diff`, rejecting double-stdin (`diff - -`) with exit code `2` before reading stdin, plus edge-case tests and README documentation (#30, @SARTH-SINGH; #42, @NamanGarg2075).
+- **Nearest `#/$defs` / `#/definitions` suggestions**: unresolved local `$ref` diagnostics in `checker.py` and `TSD110` in `diff.py` suggest close matches using `difflib` (#33, @arry043).
+- **Deterministic report ordering**: `audit_tools()`, `diff_tools()`, and `TSD005` missing-required lists now emit deterministic sorted output (#34, @liufei53434-ai).
+- **Runnable examples & CI workflows**:
+  - OpenAI-to-Gemini migration example (`examples/migration-openai-tools.json`, `examples/migration-traces.json`) with README walkthrough (#32, @SumitPandey-cloud).
+  - Offline Pydantic v2 migration fixtures (`examples/pydantic-migration/`) and contract-diff walkthrough (#46, @gogobi-projects).
+  - GitHub Actions PR-comment workflow example (`examples/pr-comment-diff.yml`) (#29, @SARTH-SINGH).
+- **Benchmarks & CI verification**:
+  - Installed-wheel smoke test matrix (`wheel-smoke` job + `tests/smoke_installed_wheel.py`) across Ubuntu/Windows and Python 3.10–3.13 (#31, @Zephyrex21).
+  - Deep-nesting (depths 32 and 64) and recursive `$defs` diff benchmarks in `benchmarks/run_performance.py` (#43, @MeteHanYilmaz0).
+  - `--save-unproven` export flag and deterministic seed replay tests in `benchmarks/run_differential.py` (#47, @gogobi-projects).
+- **Expanded regression coverage**:
+  - Unicode and whitespace CLI file path tests (#28, @SARTH-SINGH).
+  - Exclusive numeric bound (`exclusiveMinimum` / `exclusiveMaximum`) bidirectional witness tests (#44, @gavloz-dev).
+  - Numeric equivalence (`1` vs `1.0`, `0` vs `-0.0`, `100` vs `1e2`) and `bool` vs `int` witness separation tests (#45, @Imraanabdalla).
+- **Documentation**: updated `CONTRIBUTING.md` for the `v0.5.0` corpus, witness engine, and benchmarks.
 
 ### Fixed
-- `migrate` estimated tokens from the number of top-level keys instead of the schema text, so every tool showed `1 -> 1 (+0)`.
+- **Nullable `anyOf` contract normalization**: two-branch nullable `anyOf` unions with type-specific assertions now compare equivalently to `type: [T, "null"]` without spurious warnings, while leaving `enum`/`const`/`$ref` and multi-branch compositions untouched (#35, @9jaDevo).
+- **Migration token estimation**: `migrate` previously passed a dict instead of serialized JSON text to `estimate_tokens()`, causing every tool to show `1 -> 1 (+0)` (#32, @SumitPandey-cloud).
 
 ## [0.5.0] - 2026-12-31
 
