@@ -153,6 +153,33 @@ def _markdown_cell(value: str) -> str:
     return re.sub(r"[\\`*_{}\[\]|~]", lambda match: f"&#{ord(match[0])};", text)
 
 
+def _format_markdown(report: AuditReport) -> str:
+    lines = [
+        "## toolschema-doctor check",
+        "",
+        f"Checked {len(report.tools)} tool(s) against {', '.join(report.targets)}. "
+        f"Token budget: ~{report.total_tokens} / {report.max_tokens}.",
+        "",
+    ]
+    if not report.diagnostics:
+        lines.append("**PASS**: No compatibility or schema budget issues found.")
+        return "\n".join(lines)
+
+    lines.extend([
+        f"**Summary:** {report.error_count} error(s), {report.warning_count} warning(s).",
+        "",
+        "| Severity | Code | Target | Tool | Path | Message | Source |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ])
+    for diag in report.diagnostics:
+        cells = (
+            diag.severity.upper(), diag.code, diag.target, diag.tool_name, diag.json_path,
+            diag.message + (" [auto-fixable]" if diag.fixable else ""), diag.source,
+        )
+        lines.append("| " + " | ".join(_markdown_cell(cell) for cell in cells) + " |")
+    return "\n".join(lines)
+
+
 def _format_diff_markdown(report: SchemaDiffReport) -> str:
     tool_delta = report.candidate_count - report.baseline_count
     token_delta = report.token_delta
@@ -273,7 +300,7 @@ def main(argv: list[str] | None = None) -> int:
     p_check.add_argument("--strict", action="store_true", help="Treat warnings as failures.")
     p_check.add_argument(
         "--format",
-        choices=("text", "json", "github", "sarif"),
+        choices=("text", "json", "github", "sarif", "markdown"),
         default="text",
         help="Output format.",
     )
@@ -421,6 +448,8 @@ def main(argv: list[str] | None = None) -> int:
             print(_format_github(report))
         elif args.format == "sarif":
             print(json.dumps(report.to_sarif(), indent=2))
+        elif args.format == "markdown":
+            print(_format_markdown(report))
         else:
             print(_format_text(report))
         return report.exit_code(strict=args.strict)
