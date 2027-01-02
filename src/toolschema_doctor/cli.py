@@ -6,17 +6,18 @@ import argparse
 import json
 import re
 import sys
-from html import escape
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
 from toolschema_doctor import __version__
+from toolschema_doctor._markdown import _markdown_cell
 from toolschema_doctor.checker import audit_tools
 from toolschema_doctor.diff import SchemaDiffReport, diff_tools
 from toolschema_doctor.loader import load_tools_from_paths
 from toolschema_doctor.migrate import (
     analyze_migration,
+    format_migration_markdown,
     format_migration_text,
     render_migration_html,
 )
@@ -145,12 +146,6 @@ def _format_diff_text(report: SchemaDiffReport) -> str:
         f"Summary: {report.breaking_count} breaking, {report.warning_count} warning(s)."
     )
     return "\n".join(lines)
-
-
-def _markdown_cell(value: str) -> str:
-    """Escape a schema value as plain text in a GFM table cell."""
-    text = escape(" ".join(value.splitlines()), quote=False)
-    return re.sub(r"[\\`*_{}\[\]|~]", lambda match: f"&#{ord(match[0])};", text)
 
 
 def _format_markdown(report: AuditReport) -> str:
@@ -407,7 +402,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_mig.add_argument(
         "--format",
-        choices=("text", "json"),
+        choices=("text", "json", "markdown"),
         default="text",
         help="Output format.",
     )
@@ -573,6 +568,8 @@ def main(argv: list[str] | None = None) -> int:
 
         if args.format == "json":
             print(json.dumps(mig_report.to_dict(), indent=2))
+        elif args.format == "markdown":
+            print(format_migration_markdown(mig_report))
         else:
             print(format_migration_text(mig_report))
         return mig_report.exit_code
