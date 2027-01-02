@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from jsonschema import Draft202012Validator
 
 from toolschema_doctor import (
@@ -156,6 +157,81 @@ def test_numeric_one_and_one_point_zero_are_equivalent() -> None:
     assert diff_schemas(old_s, new_s, direction="output") == []
     assert validate_schema_instance(old_s, {"ratio": 1.0}) is True
     assert validate_schema_instance(new_s, {"ratio": 1}) is True
+
+
+@pytest.mark.parametrize(
+    "keyword,old_bound,new_bound,input_breaking",
+    [
+        ("exclusiveMinimum", 0, 5, True),
+        ("exclusiveMinimum", 5, 0, False),
+        ("exclusiveMaximum", 5, 0, True),
+        ("exclusiveMaximum", 0, 5, False),
+    ],
+)
+@pytest.mark.parametrize("direction", ["input", "output"])
+def test_exclusive_numeric_bounds_direction_and_verified_witness(
+    keyword: str, old_bound: int, new_bound: int, input_breaking: bool, direction: str
+) -> None:
+    old_s = {"type": "number", keyword: old_bound}
+    new_s = {"type": "number", keyword: new_bound}
+    changes = diff_schemas(old_s, new_s, direction=direction)
+    breaking = input_breaking if direction == "input" else not input_breaking
+
+    if not breaking:
+        assert changes == []
+        return
+
+    assert [(c.code, c.severity, c.json_path) for c in changes] == [
+        ("TSD105", "breaking", f"$.{keyword}")
+    ]
+    explanations = explain_schema_diff(old_s, new_s, changes, direction=direction)
+    assert len(explanations) == 1
+    exp = explanations[0]
+    assert exp.classification == "breaking"
+    assert exp.direction == direction
+    assert exp.verification == "confirmed"
+
+    baseline_valid = direction == "input"
+    assert exp.baseline_valid is baseline_valid
+    assert exp.candidate_valid is (not baseline_valid)
+    assert Draft202012Validator(old_s).is_valid(exp.witness) is baseline_valid
+    assert Draft202012Validator(new_s).is_valid(exp.witness) is (not baseline_valid)
+
+
+@pytest.mark.parametrize(
+    "inclusive,exclusive",
+    [("minimum", "exclusiveMinimum"), ("maximum", "exclusiveMaximum")],
+)
+def test_inclusive_to_exclusive_input_bound_has_boundary_witness(
+    inclusive: str, exclusive: str
+) -> None:
+    old_s = {"type": "number", inclusive: 5}
+    new_s = {"type": "number", exclusive: 5}
+    changes = diff_schemas(old_s, new_s, direction="input")
+    assert [(c.code, c.severity, c.json_path) for c in changes] == [
+        ("TSD105", "breaking", f"$.{exclusive}")
+    ]
+    explanations = explain_schema_diff(old_s, new_s, changes, direction="input")
+    assert len(explanations) == 1
+    exp = explanations[0]
+    assert exp.classification == "breaking"
+    assert exp.verification == "confirmed"
+    assert exp.witness == 5
+    assert exp.baseline_valid is True
+    assert exp.candidate_valid is False
+    assert Draft202012Validator(old_s).is_valid(exp.witness)
+    assert not Draft202012Validator(new_s).is_valid(exp.witness)
+
+
+@pytest.mark.parametrize("keyword", ["exclusiveMinimum", "exclusiveMaximum"])
+@pytest.mark.parametrize("direction", ["input", "output"])
+def test_equivalent_int_and_float_exclusive_bounds_are_compatible(
+    keyword: str, direction: str
+) -> None:
+    old_s = {"type": "number", keyword: 5}
+    new_s = {"type": "number", keyword: 5.0}
+    assert diff_schemas(old_s, new_s, direction=direction) == []
+    assert diff_schemas(new_s, old_s, direction=direction) == []
 
 
 def test_conflicting_nested_constraints_are_explicitly_diagnosed() -> None:
