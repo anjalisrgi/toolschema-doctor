@@ -53,6 +53,45 @@ def test_load_tools_from_python_ast_extracts_types_without_import(
     assert tool.schema["properties"]["tags"]["type"] == ["array", "null"]
 
 
+def test_python_ast_aligns_positional_and_keyword_only_defaults(tmp_path: Path) -> None:
+    py_file = tmp_path / "search.py"
+    py_file.write_text(
+        "@tool\n"
+        "def search(query: str, /, page: int = 1, *, limit: int = 10, region: str,\n"
+        "           tag: str | None, exact: bool = False): pass\n",
+        encoding="utf-8",
+    )
+
+    (tool,) = load_tools_from_python(py_file)
+    assert tool.schema["required"] == ["query", "region"]
+    assert tool.schema["properties"] == {
+        "query": {"type": "string"},
+        "page": {"type": "integer", "default": 1},
+        "limit": {"type": "integer", "default": 10},
+        "region": {"type": "string"},
+        "tag": {"type": ["string", "null"]},
+        "exact": {"type": "boolean", "default": False},
+    }
+
+
+def test_python_ast_skips_injected_and_variadic_parameters(tmp_path: Path) -> None:
+    py_file = tmp_path / "lookup.py"
+    py_file.write_text(
+        "@function_tool\n"
+        "async def lookup(self, *args, ctx, key: str, context, value: str = None,\n"
+        "                 limit: int = get_limit(), **kwargs): pass\n",
+        encoding="utf-8",
+    )
+
+    (tool,) = load_tools_from_python(py_file)
+    assert tool.schema["required"] == ["key"]
+    assert tool.schema["properties"] == {
+        "key": {"type": "string"},
+        "value": {"type": "string"},
+        "limit": {"type": "integer"},
+    }
+
+
 def test_cli_version(capsys) -> None:
     with pytest.raises(SystemExit) as excinfo:
         main(["--version"])
