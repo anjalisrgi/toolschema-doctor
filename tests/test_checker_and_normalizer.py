@@ -13,6 +13,7 @@ from toolschema_doctor import (
     normalize_schema,
     normalize_tool,
 )
+from toolschema_doctor.budget import measure_schema_stats
 
 
 def test_openai_strict_detects_missing_additional_properties_and_required() -> None:
@@ -203,6 +204,45 @@ def test_detects_duplicate_names_collisions_cycles_and_token_budget() -> None:
     budget = compute_tool_budget(tools[1])
     assert budget.total_tokens > 0
     assert budget.property_count == 1
+
+
+def test_budget_counts_map_values_and_each_tuple_position() -> None:
+    pair = {
+        "type": "array",
+        "prefixItems": [
+            {"type": "object", "properties": {"id": {"type": "string"}}},
+            {"type": "object", "properties": {"x": {}, "y": {}}},
+        ],
+        "items": {"type": "object", "properties": {"tag": {}}},
+    }
+    tools, diagnostics = load_tools_from_data(
+        {
+            "name": "locations",
+            "inputSchema": {
+                "type": "object",
+                "properties": {"label": {"type": "string"}},
+                "additionalProperties": pair,
+            },
+        },
+        source="mcp.json",
+    )
+    assert not diagnostics
+    budget = compute_tool_budget(tools[0])
+    assert budget.property_count == 5  # label, id, x, y, tag
+    assert budget.max_depth == 3  # map value -> tuple element -> property
+
+
+def test_budget_tuple_depth_matches_legacy_items() -> None:
+    element = {"properties": {"metadata": {"properties": {"x": {}}}}}
+    assert measure_schema_stats({"prefixItems": [element]}) == (2, 3)
+    assert measure_schema_stats({"items": [element]}) == (2, 3)
+
+
+def test_budget_ignores_boolean_and_malformed_map_and_tuple_entries() -> None:
+    for extra in (False, True, [{"properties": {"ignored": {}}}]):
+        assert measure_schema_stats({"additionalProperties": extra}) == (0, 0)
+    assert measure_schema_stats({"prefixItems": [False, True, None]}) == (0, 0)
+    assert measure_schema_stats({"prefixItems": {"properties": {"ignored": {}}}}) == (0, 0)
 
 
 def test_normalize_tool_wrapper_formats_and_sarif_export(tmp_path: Path) -> None:
