@@ -216,6 +216,14 @@ pip install -e .
 toolschema-doctor check tools.json
 ```
 
+Use `-` to read JSON from standard input. For `diff`, either the baseline or the candidate can come from stdin. Supply the other as a file or directory.
+
+```bash
+toolschema-doctor check - < tools.json
+toolschema-doctor diff - candidate.json < baseline.json
+toolschema-doctor diff baseline.json - < candidate.json
+```
+
 Target specific providers or emit GitHub SARIF:
 
 ```bash
