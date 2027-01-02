@@ -104,6 +104,50 @@ def _suggestion_suffix(root: dict[str, Any], ref: str) -> str:
     return f"; did you mean {listed}?"
 
 
+def _is_bound_number(value: Any) -> bool:
+    return isinstance(value, int | float) and not isinstance(value, bool)
+
+
+def _check_contradictory_bounds(
+    node: dict[str, Any],
+    path: str,
+    tool: ToolSpec,
+    diags: list[Diagnostic],
+) -> None:
+    """Emit TSD013 when numeric, length, or item-count bounds on one node contradict."""
+    pairs = (
+        ("minLength", "maxLength", False),
+        ("minItems", "maxItems", False),
+        ("minimum", "maximum", False),
+        ("exclusiveMinimum", "maximum", True),
+        ("minimum", "exclusiveMaximum", True),
+        ("exclusiveMinimum", "exclusiveMaximum", True),
+    )
+    for lo_key, hi_key, strict in pairs:
+        if lo_key not in node or hi_key not in node:
+            continue
+        lo, hi = node[lo_key], node[hi_key]
+        if not (_is_bound_number(lo) and _is_bound_number(hi)):
+            continue
+        contradicts = lo >= hi if strict else lo > hi
+        if contradicts:
+            op = ">=" if strict else ">"
+            diags.append(
+                Diagnostic(
+                    code="TSD013",
+                    severity="error",
+                    target="general",
+                    tool_name=tool.name,
+                    json_path=path,
+                    message=(
+                        f"Contradictory bounds: {lo_key} ({lo}) {op} {hi_key} ({hi}) "
+                        "makes the schema unsatisfiable"
+                    ),
+                    source=tool.source,
+                )
+            )
+
+
 def _walk_schema_node(
     node: Any,
     root: dict[str, Any],
@@ -288,6 +332,8 @@ def _walk_schema_node(
                         source=tool.source,
                     )
                 )
+
+    _check_contradictory_bounds(node, path, tool, diags)
 
     # Claude root check
     node_type = node.get("type")
