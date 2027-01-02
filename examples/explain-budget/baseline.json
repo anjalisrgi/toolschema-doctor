@@ -1,0 +1,16 @@
+{
+  "tools": [
+    {
+      "name": "create_payment",
+      "description": "Create a payment charge.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "amount": { "type": "integer", "description": "Minor currency units" },
+          "status": { "type": "string", "enum": ["paid", "failed"], "description": "Payment state" }
+        },
+        "required": ["amount"]
+      }
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "tools": [
+    {
+      "name": "create_payment",
+      "description": "Create a payment charge.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "amount": { "type": "integer", "description": "Minor currency units" },
+          "currency": { "type": "string", "description": "ISO 4217 currency code" },
+          "status": { "type": "string", "enum": ["paid", "failed", "pending"], "description": "Payment state" }
+        },
+        "required": ["amount", "currency"]
+      }
+    }
+  ]
+}

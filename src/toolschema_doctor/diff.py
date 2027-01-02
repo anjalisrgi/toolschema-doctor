@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import time
+from collections.abc import Callable
 from typing import Any
 
 from toolschema_doctor._diff_models import (
@@ -375,24 +377,44 @@ def diff_tools(
     seed: int = 0,
     witness_budget: int = 256,
     witness_timeout: float = 0.5,
+    explain_total_seconds: float | None = None,
+    clock: Callable[[], float] | None = None,
 ) -> SchemaDiffReport:
     """Compare toolsets for contract, budget, and provider drift.
 
     ``max_depth`` applies to schema comparison as in ``diff_schemas``, not token
     estimation or provider audits. Set ``explain=True`` or ``generate_witness=True``
     to attach structured counterexample verification reports without dropping
-    independently proven structural findings.
+    independently proven structural findings. Pass ``explain_total_seconds`` to
+    bound total witness-search time across the entire comparison using one
+    cooperative monotonic deadline.
     """
     if direction not in ("input", "output"):
         raise ValueError(f"Unsupported diff direction: {direction!r}")
     _validate_max_depth(max_depth)
+    eff_total_seconds: float | None = None
+    if explain_total_seconds is not None:
+        from toolschema_doctor.witness import validate_explain_total_seconds
+
+        eff_total_seconds = validate_explain_total_seconds(explain_total_seconds)
+
     changes: list[SchemaChange] = []
     explanations: list[dict[str, Any]] | None = [] if (explain or generate_witness) else None
+    batch_statuses: list[str] = []
+    clock_fn = clock or time.monotonic
+    batch_start = clock_fn() if eff_total_seconds is not None else 0.0
+    shared_deadline = (
+        batch_start + eff_total_seconds if eff_total_seconds is not None else None
+    )
     old_by_name = {t.name: t for t in baseline if t.name}
     new_by_name = {t.name: t for t in candidate if t.name}
 
     if explanations is not None:
-        from toolschema_doctor.witness import explain_schema_diff, generate_witness_for_change
+        from toolschema_doctor.witness import (
+            explain_schema_diff,
+            explain_schema_diff_batch,
+            generate_witness_for_change,
+        )
 
     baseline_tokens = sum(compute_tool_budget(t).total_tokens for t in baseline)
     candidate_tokens = sum(compute_tool_budget(t).total_tokens for t in candidate)
@@ -411,8 +433,8 @@ def diff_tools(
             changes.append(removed)
             if explanations is not None:
                 eff_budget = witness_budget if generate_witness else 0
-                explanations.append(
-                    generate_witness_for_change(
+                if eff_total_seconds is not None:
+                    item_dict = generate_witness_for_change(
                         old_by_name[name].schema,
                         {},
                         removed,
@@ -421,7 +443,21 @@ def diff_tools(
                         budget=eff_budget,
                         timeout_seconds=witness_timeout,
                     ).to_dict()
-                )
+                    item_dict["search_status"] = "not_applicable"
+                    explanations.append(item_dict)
+                    batch_statuses.append("not_applicable")
+                else:
+                    explanations.append(
+                        generate_witness_for_change(
+                            old_by_name[name].schema,
+                            {},
+                            removed,
+                            direction=direction,
+                            seed=seed,
+                            budget=eff_budget,
+                            timeout_seconds=witness_timeout,
+                        ).to_dict()
+                    )
             continue
 
         old_tool = old_by_name[name]
@@ -436,16 +472,36 @@ def diff_tools(
         changes.extend(tool_changes)
         if explanations is not None and tool_changes:
             if generate_witness:
-                tool_explanations = explain_schema_diff(
-                    old_tool.schema,
-                    new_tool.schema,
-                    tool_changes,
-                    direction=direction,
-                    seed=seed,
-                    budget=witness_budget,
-                    timeout_seconds=witness_timeout,
-                )
-                explanations.extend(item.to_dict() for item in tool_explanations)
+                if eff_total_seconds is not None:
+                    batch = explain_schema_diff_batch(
+                        old_tool.schema,
+                        new_tool.schema,
+                        tool_changes,
+                        direction=direction,
+                        seed=seed,
+                        budget=witness_budget,
+                        timeout_seconds=witness_timeout,
+                        total_seconds=eff_total_seconds,
+                        clock=clock_fn,
+                        deadline=shared_deadline,
+                        start_time=batch_start,
+                    )
+                    for item, status in zip(batch.reports, batch.statuses, strict=True):
+                        item_dict = item.to_dict()
+                        item_dict["search_status"] = status
+                        explanations.append(item_dict)
+                        batch_statuses.append(status)
+                else:
+                    tool_explanations = explain_schema_diff(
+                        old_tool.schema,
+                        new_tool.schema,
+                        tool_changes,
+                        direction=direction,
+                        seed=seed,
+                        budget=witness_budget,
+                        timeout_seconds=witness_timeout,
+                    )
+                    explanations.extend(item.to_dict() for item in tool_explanations)
             else:
                 from toolschema_doctor.witness import detect_conflicting_constraints
 
@@ -467,20 +523,22 @@ def diff_tools(
                         if conflicts and ch.severity == "breaking"
                         else ch.message
                     )
-                    explanations.append(
-                        {
-                            "classification": classification,
-                            "direction": direction,
-                            "path": ch.json_path,
-                            "reason": reason,
-                            "witness": None,
-                            "baseline_valid": None,
-                            "candidate_valid": None,
-                            "verification": "unproven",
-                            "code": ch.code,
-                            "tool_name": ch.tool_name,
-                        }
-                    )
+                    item_dict = {
+                        "classification": classification,
+                        "direction": direction,
+                        "path": ch.json_path,
+                        "reason": reason,
+                        "witness": None,
+                        "baseline_valid": None,
+                        "candidate_valid": None,
+                        "verification": "unproven",
+                        "code": ch.code,
+                        "tool_name": ch.tool_name,
+                    }
+                    if eff_total_seconds is not None:
+                        item_dict["search_status"] = "not_applicable"
+                        batch_statuses.append("not_applicable")
+                    explanations.append(item_dict)
 
         old_budget = compute_tool_budget(old_tool)
         new_budget = compute_tool_budget(new_tool)
@@ -542,6 +600,34 @@ def diff_tools(
     changes.sort(
         key=lambda c: (severity_rank[c.severity], c.tool_name, c.json_path, c.code, c.message)
     )
+    explain_summary: dict[str, Any] | None = None
+    if eff_total_seconds is not None:
+        elapsed = max(0.0, clock_fn() - batch_start)
+        skipped = sum(1 for s in batch_statuses if s == "skipped_deadline")
+        timed_out = sum(1 for s in batch_statuses if s == "timed_out")
+        total_items = len(batch_statuses)
+        explain_summary = {
+            "schema_version": "1.0",
+            "total_seconds_budget": eff_total_seconds,
+            "elapsed_seconds": round(elapsed, 6),
+            "exhausted": bool(skipped or timed_out),
+            "total_findings": total_items,
+            "examined_count": total_items - skipped,
+            "incomplete_count": skipped + timed_out,
+            "confirmed_count": sum(1 for s in batch_statuses if s == "confirmed"),
+            "completed_no_witness_count": sum(
+                1 for s in batch_statuses if s == "completed_no_witness"
+            ),
+            "timed_out_count": timed_out,
+            "skipped_deadline_count": skipped,
+            "budget_exhausted_count": sum(
+                1 for s in batch_statuses if s == "budget_exhausted"
+            ),
+            "not_applicable_count": sum(
+                1 for s in batch_statuses if s == "not_applicable"
+            ),
+        }
+
     return SchemaDiffReport(
         baseline_count=len(baseline),
         candidate_count=len(candidate),
@@ -551,4 +637,5 @@ def diff_tools(
         targets=targets,
         direction=direction,
         explanations=explanations,
+        explain_summary=explain_summary,
     )

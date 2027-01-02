@@ -6,6 +6,7 @@ import math
 import random
 import re
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 from typing import Any, Literal
@@ -16,6 +17,93 @@ from toolschema_doctor.checker import _resolve_json_pointer
 
 WitnessVerification = Literal["confirmed", "unproven"]
 WitnessClassification = Literal["breaking", "inconclusive", "compatible", "info"]
+SearchStatus = Literal[
+    "confirmed",
+    "completed_no_witness",
+    "timed_out",
+    "skipped_deadline",
+    "budget_exhausted",
+    "not_applicable",
+]
+
+
+def validate_explain_total_seconds(value: float) -> float:
+    """Validate an opt-in total explanation deadline in seconds (finite and >= 0)."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise ValueError(
+            f"explain_total_seconds must be a finite non-negative number (got {value!r})"
+        )
+    fval = float(value)
+    if not math.isfinite(fval) or fval < 0.0:
+        raise ValueError(
+            f"explain_total_seconds must be finite and >= 0 (got {value!r})"
+        )
+    return fval
+
+
+@dataclass(frozen=True, slots=True)
+class ExplainBatchResult:
+    """Result of explaining a batch of schema diff findings under one monotonic deadline."""
+
+    reports: list[WitnessReport]
+    statuses: tuple[SearchStatus, ...]
+    total_seconds_budget: float | None
+    elapsed_seconds: float
+    exhausted: bool
+
+    @property
+    def total_findings(self) -> int:
+        return len(self.reports)
+
+    @property
+    def confirmed_count(self) -> int:
+        return sum(1 for s in self.statuses if s == "confirmed")
+
+    @property
+    def completed_no_witness_count(self) -> int:
+        return sum(1 for s in self.statuses if s == "completed_no_witness")
+
+    @property
+    def timed_out_count(self) -> int:
+        return sum(1 for s in self.statuses if s == "timed_out")
+
+    @property
+    def skipped_deadline_count(self) -> int:
+        return sum(1 for s in self.statuses if s == "skipped_deadline")
+
+    @property
+    def budget_exhausted_count(self) -> int:
+        return sum(1 for s in self.statuses if s == "budget_exhausted")
+
+    @property
+    def not_applicable_count(self) -> int:
+        return sum(1 for s in self.statuses if s == "not_applicable")
+
+    @property
+    def examined_count(self) -> int:
+        return self.total_findings - self.skipped_deadline_count
+
+    @property
+    def incomplete_count(self) -> int:
+        return self.timed_out_count + self.skipped_deadline_count
+
+    def to_summary_dict(self) -> dict[str, Any]:
+        """Serialize batch accounting summary to a JSON-compatible dictionary."""
+        return {
+            "schema_version": "1.0",
+            "total_seconds_budget": self.total_seconds_budget,
+            "elapsed_seconds": round(max(0.0, self.elapsed_seconds), 6),
+            "exhausted": self.exhausted,
+            "total_findings": self.total_findings,
+            "examined_count": self.examined_count,
+            "incomplete_count": self.incomplete_count,
+            "confirmed_count": self.confirmed_count,
+            "completed_no_witness_count": self.completed_no_witness_count,
+            "timed_out_count": self.timed_out_count,
+            "skipped_deadline_count": self.skipped_deadline_count,
+            "budget_exhausted_count": self.budget_exhausted_count,
+            "not_applicable_count": self.not_applicable_count,
+        }
 
 _MAX_VALIDATOR_DEPTH = 64
 _UNSUPPORTED_COMBINATORS = ("oneOf", "allOf", "not")
@@ -953,7 +1041,7 @@ def _human_reason(change: SchemaChange, direction: DiffDirection) -> str:
     return change.message
 
 
-def generate_witness_for_change(
+def _generate_witness_with_status(
     old_schema: dict[str, Any],
     new_schema: dict[str, Any],
     change: SchemaChange,
@@ -962,80 +1050,138 @@ def generate_witness_for_change(
     seed: int = 0,
     budget: int = 256,
     timeout_seconds: float = 0.5,
-) -> WitnessReport:
-    """Attempt to construct and verify a concrete counterexample for one ``SchemaChange``."""
+    outer_deadline: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[WitnessReport, SearchStatus]:
+    """Construct a witness report plus one exact search accounting status."""
     if change.code == "TSD110":
-        return WitnessReport(
-            classification="inconclusive",
-            direction=direction,
-            path=change.json_path,
-            reason=_human_reason(change, direction),
-            witness=None,
-            baseline_valid=None,
-            candidate_valid=None,
-            verification="unproven",
-            code=change.code,
-            tool_name=change.tool_name,
+        return (
+            WitnessReport(
+                classification="inconclusive",
+                direction=direction,
+                path=change.json_path,
+                reason=_human_reason(change, direction),
+                witness=None,
+                baseline_valid=None,
+                candidate_valid=None,
+                verification="unproven",
+                code=change.code,
+                tool_name=change.tool_name,
+            ),
+            "not_applicable",
         )
 
     if change.severity != "breaking":
-        return WitnessReport(
-            classification="info" if change.severity == "info" else "compatible",
-            direction=direction,
-            path=change.json_path,
-            reason=change.message,
-            witness=None,
-            baseline_valid=None,
-            candidate_valid=None,
-            verification="unproven",
-            code=change.code,
-            tool_name=change.tool_name,
+        return (
+            WitnessReport(
+                classification="info" if change.severity == "info" else "compatible",
+                direction=direction,
+                path=change.json_path,
+                reason=change.message,
+                witness=None,
+                baseline_valid=None,
+                candidate_valid=None,
+                verification="unproven",
+                code=change.code,
+                tool_name=change.tool_name,
+            ),
+            "not_applicable",
         )
 
     if change.code == "TSD101":
-        return WitnessReport(
-            classification="breaking",
-            direction=direction,
-            path=change.json_path,
-            reason=change.message,
-            witness=None,
-            baseline_valid=None,
-            candidate_valid=None,
-            verification="unproven",
-            code=change.code,
-            tool_name=change.tool_name,
+        return (
+            WitnessReport(
+                classification="breaking",
+                direction=direction,
+                path=change.json_path,
+                reason=change.message,
+                witness=None,
+                baseline_valid=None,
+                candidate_valid=None,
+                verification="unproven",
+                code=change.code,
+                tool_name=change.tool_name,
+            ),
+            "not_applicable",
         )
 
+    now = clock()
+    if outer_deadline is not None and now >= outer_deadline:
+        return (
+            WitnessReport(
+                classification="breaking",
+                direction=direction,
+                path=change.json_path,
+                reason="Counterexample search skipped: total explanation deadline reached",
+                witness=None,
+                baseline_valid=None,
+                candidate_valid=None,
+                verification="unproven",
+                code=change.code,
+                tool_name=change.tool_name,
+            ),
+            "skipped_deadline",
+        )
+
+    if budget <= 0:
+        return (
+            WitnessReport(
+                classification="inconclusive",
+                direction=direction,
+                path=change.json_path,
+                reason="Counterexample search exhausted its budget",
+                witness=None,
+                baseline_valid=None,
+                candidate_valid=None,
+                verification="unproven",
+                code=change.code,
+                tool_name=change.tool_name,
+            ),
+            "budget_exhausted",
+        )
+
+    if timeout_seconds <= 0:
+        return (
+            WitnessReport(
+                classification="inconclusive",
+                direction=direction,
+                path=change.json_path,
+                reason="Counterexample search exhausted its budget",
+                witness=None,
+                baseline_valid=None,
+                candidate_valid=None,
+                verification="unproven",
+                code=change.code,
+                tool_name=change.tool_name,
+            ),
+            "timed_out",
+        )
+
+    effective_timeout = (
+        min(timeout_seconds, outer_deadline - now)
+        if outer_deadline is not None
+        else timeout_seconds
+    )
+    deadline = now + effective_timeout
     conflicts = detect_conflicting_constraints(old_schema) + detect_conflicting_constraints(
         new_schema
     )
-    if budget <= 0 or timeout_seconds <= 0:
-        return WitnessReport(
-            classification="inconclusive",
-            direction=direction,
-            path=change.json_path,
-            reason="Counterexample search exhausted its budget",
-            witness=None,
-            baseline_valid=None,
-            candidate_valid=None,
-            verification="unproven",
-            code=change.code,
-            tool_name=change.tool_name,
-        )
-
     acc_schema, rej_schema = (
         (old_schema, new_schema) if direction == "input" else (new_schema, old_schema)
     )
-    deadline = time.monotonic() + timeout_seconds
     steps, leaf = _parse_schema_path(change.json_path)
     acc_node = _node_at_steps(acc_schema, steps, root=acc_schema)
     rej_node = _node_at_steps(rej_schema, steps, root=rej_schema)
 
     checks = 0
+    hit_deadline = False
 
     def _try_candidate(candidate: Any) -> WitnessReport | None:
-        nonlocal checks
-        if checks >= budget or time.monotonic() >= deadline:
+        nonlocal checks, hit_deadline
+        if checks >= budget:
+            return None
+        if clock() >= deadline:
+            hit_deadline = True
             return None
         checks += 1
         base_ok = validate_schema_instance(old_schema, candidate)
@@ -1072,46 +1218,95 @@ def generate_witness_for_change(
         direction=direction,
     )
     for val in targeted:
-        if checks >= budget or time.monotonic() >= deadline:
+        if checks >= budget:
+            break
+        if clock() >= deadline:
+            hit_deadline = True
             break
         embedded = _embed_value_at_steps(acc_schema, acc_schema, steps, val)
         hit = _try_candidate(embedded)
         if hit is not None:
-            return hit
+            return hit, "confirmed"
 
     # Fall back to deterministic seeded random probing at root and parent node.
     rng = random.Random(seed)
-    while checks < budget and time.monotonic() < deadline:
+    while checks < budget and not hit_deadline:
+        if clock() >= deadline:
+            hit_deadline = True
+            break
         cand = _random_value_for_node(acc_schema, rng, root=acc_schema)
         hit = _try_candidate(cand)
         if hit is not None:
-            return hit
-        if steps and checks < budget and time.monotonic() < deadline:
+            return hit, "confirmed"
+        if steps and checks < budget and not hit_deadline:
+            if clock() >= deadline:
+                hit_deadline = True
+                break
             sub_val = _random_value_for_node(acc_node or acc_schema, rng, root=acc_schema)
             embedded = _embed_value_at_steps(acc_schema, acc_schema, steps, sub_val)
             hit = _try_candidate(embedded)
             if hit is not None:
-                return hit
+                return hit, "confirmed"
 
     if conflicts:
         reason = f"Conflicting constraints prevent witness synthesis: {'; '.join(conflicts)}"
-    elif checks >= budget or time.monotonic() >= deadline:
+        status: SearchStatus = "completed_no_witness"
+        classification: WitnessClassification = "inconclusive"
+    elif hit_deadline:
+        reason = (
+            "Counterexample search timed out before finding a witness"
+            if outer_deadline is not None
+            else "Counterexample search exhausted its budget"
+        )
+        status = "timed_out"
+        classification = "breaking"
+    elif checks >= budget:
         reason = "Counterexample search exhausted its budget"
+        status = "budget_exhausted"
+        classification = "breaking"
     else:
         reason = _human_reason(change, direction)
+        status = "completed_no_witness"
+        classification = "breaking"
 
-    return WitnessReport(
-        classification="breaking" if not conflicts else "inconclusive",
-        direction=direction,
-        path=change.json_path,
-        reason=reason,
-        witness=None,
-        baseline_valid=None,
-        candidate_valid=None,
-        verification="unproven",
-        code=change.code,
-        tool_name=change.tool_name,
+    return (
+        WitnessReport(
+            classification=classification,
+            direction=direction,
+            path=change.json_path,
+            reason=reason,
+            witness=None,
+            baseline_valid=None,
+            candidate_valid=None,
+            verification="unproven",
+            code=change.code,
+            tool_name=change.tool_name,
+        ),
+        status,
     )
+
+
+def generate_witness_for_change(
+    old_schema: dict[str, Any],
+    new_schema: dict[str, Any],
+    change: SchemaChange,
+    *,
+    direction: DiffDirection = "input",
+    seed: int = 0,
+    budget: int = 256,
+    timeout_seconds: float = 0.5,
+) -> WitnessReport:
+    """Attempt to construct and verify a concrete counterexample for one ``SchemaChange``."""
+    report, _ = _generate_witness_with_status(
+        old_schema,
+        new_schema,
+        change,
+        direction=direction,
+        seed=seed,
+        budget=budget,
+        timeout_seconds=timeout_seconds,
+    )
+    return report
 
 
 def find_counterexample(
@@ -1162,6 +1357,62 @@ def find_counterexample(
     return None, None, None
 
 
+def explain_schema_diff_batch(
+    old_schema: dict[str, Any],
+    new_schema: dict[str, Any],
+    changes: list[SchemaChange],
+    *,
+    direction: DiffDirection = "input",
+    seed: int = 0,
+    budget: int = 256,
+    timeout_seconds: float = 0.5,
+    total_seconds: float | None = None,
+    clock: Callable[[], float] = time.monotonic,
+    deadline: float | None = None,
+    start_time: float | None = None,
+) -> ExplainBatchResult:
+    """Explain findings under one cooperative monotonic deadline.
+
+    NOTE: This deadline is cooperative in Python and cannot forcibly interrupt a
+    single blocking validator call already in progress.
+    """
+    if total_seconds is not None:
+        total_seconds = validate_explain_total_seconds(total_seconds)
+    started = clock() if start_time is None else start_time
+    eff_deadline = (
+        deadline
+        if deadline is not None
+        else (started + total_seconds if total_seconds is not None else None)
+    )
+
+    reports: list[WitnessReport] = []
+    statuses: list[SearchStatus] = []
+    for change in changes:
+        report, status = _generate_witness_with_status(
+            old_schema,
+            new_schema,
+            change,
+            direction=direction,
+            seed=seed,
+            budget=budget,
+            timeout_seconds=timeout_seconds,
+            outer_deadline=eff_deadline,
+            clock=clock,
+        )
+        reports.append(report)
+        statuses.append(status)
+
+    elapsed = clock() - started
+    exhausted = any(s in ("skipped_deadline", "timed_out") for s in statuses)
+    return ExplainBatchResult(
+        reports=reports,
+        statuses=tuple(statuses),
+        total_seconds_budget=total_seconds,
+        elapsed_seconds=elapsed,
+        exhausted=exhausted,
+    )
+
+
 def explain_schema_diff(
     old_schema: dict[str, Any],
     new_schema: dict[str, Any],
@@ -1173,15 +1424,12 @@ def explain_schema_diff(
     timeout_seconds: float = 0.5,
 ) -> list[WitnessReport]:
     """Build structured explanations and optional witnesses for every schema diff finding."""
-    return [
-        generate_witness_for_change(
-            old_schema,
-            new_schema,
-            change,
-            direction=direction,
-            seed=seed,
-            budget=budget,
-            timeout_seconds=timeout_seconds,
-        )
-        for change in changes
-    ]
+    return explain_schema_diff_batch(
+        old_schema,
+        new_schema,
+        changes,
+        direction=direction,
+        seed=seed,
+        budget=budget,
+        timeout_seconds=timeout_seconds,
+    ).reports

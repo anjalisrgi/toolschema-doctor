@@ -41,6 +41,7 @@ class SchemaDiffReport:
     targets: tuple[str, ...] = ALL_TARGETS
     direction: DiffDirection = "input"
     explanations: list[dict[str, Any]] | None = None
+    explain_summary: dict[str, Any] | None = None
 
     @property
     def breaking_count(self) -> int:
@@ -98,4 +99,6 @@ class SchemaDiffReport:
         }
         if self.explanations is not None:
             payload["explanations"] = self.explanations
+        if self.explain_summary is not None:
+            payload["explain_summary"] = self.explain_summary
         return payload

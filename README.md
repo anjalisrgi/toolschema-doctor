@@ -263,10 +263,17 @@ Markdown output includes direction, tool/token counts and changes in tables for
 a PR or CI summary. It uses the same exit codes as the other formats.
 
 Pass `--explain --generate-witness` (with optional `--seed`, `--witness-budget`,
-and `--witness-timeout`) to attach concrete counterexample verification to each
-finding. When witness search exhausts its budget or hits conflicting/unsupported
-constraints, `verification` is reported honestly as `"unproven"` while preserving
-all structural findings.
+`--witness-timeout`, and `--explain-total-seconds`) to attach concrete counterexample
+verification to each finding. `--explain-total-seconds` sets one opt-in cooperative
+monotonic deadline across all findings in the comparison (`0` disables example search
+without dropping any structural finding or softening exit codes; negative, `NaN`, and
+infinite values exit `2`). When omitted, legacy output and defaults are unchanged.
+Because Python cannot forcibly interrupt a blocking regex or validator call already in
+progress, the deadline is cooperative.
+
+See [`examples/explain-budget/`](examples/explain-budget/README.md) for runnable
+fixtures and [`docs/design-note-explain-budget.md`](docs/design-note-explain-budget.md)
+for alternatives, limitations, and rollback notes.
 
 #### What if a payment tool adds `refunded`?
 
